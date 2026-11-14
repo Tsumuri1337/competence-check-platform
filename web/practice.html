@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Подготовка — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<link rel="stylesheet" href="/assets/quiz.css" />
+<style>
+  .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .pick { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: inherit; }
+  .pick:hover { border-color: var(--accent); text-decoration: none; box-shadow: var(--shadow); }
+  .pick .name { font-weight: 600; }
+  .pick.all { background: var(--accent-soft); border-color: transparent; }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; }
+  .verdict.ok { background: var(--ok-soft); color: var(--ok); }
+  .verdict.bad { background: var(--bad-soft); color: var(--bad); }
+  .verdict b { display: block; }
+  .verdict span { color: var(--ink-2); font-size: 13.5px; }
+  .summary { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap narrow" id="root"><div class="skeleton" style="min-height:360px"></div></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, param, plural } = App;
+  const root = document.getElementById("root");
+  const SESSION = 10;
+  let slug = param("program");
+  const topicSlug = param("topic");
+  let overview, questions, index, correctCount, answered;
+
+  const STATE = { new: ["plain", "Не начата"], weak: ["warn", "Повторить"], ready: ["ok", "Освоена"] };
+
+  function renderPicker() {
+    root.classList.remove("narrow");
+    root.innerHTML = `
+      <div class="page-head">
+        <span class="eyebrow">Подготовка · ${esc(overview.program.code)}</span>
+        <h1 style="font-size:clamp(26px,3.4vw,38px)">Выберите тему для тренировки</h1>
+        <p>Вопросы открытые: сразу после ответа видно, верно ли, и какой вариант правильный. На экзамене вопросы будут другие, но по этим же темам.</p>
+      </div>
+      <div class="picker">
+        <a class="pick all" href="/practice?program=${esc(slug)}&topic=all">
+          <span class="name">Все темы вперемешку</span>
+          <span class="small muted">${plural(overview.questions, "вопрос", "вопроса", "вопросов")} · сначала новые и те, где была ошибка</span>
+          <div class="bar thin"><span style="width:${overview.readinessPercent}%"></span></div>
+        </a>
+        ${overview.topics
+          .map((t) => {
+            const [cls, label] = STATE[t.state];
+            return `<a class="pick" href="/practice?program=${esc(slug)}&topic=${esc(t.slug)}">
+              <div class="row between"><span class="name">${esc(t.title)}</span><span class="badge ${cls}">${label}</span></div>
+              <span class="small muted">${t.correct} из ${t.questions} верно</span>
+              <div class="bar thin ${cls === "ok" ? "ok" : cls === "warn" ? "warn" : ""}"><span style="width:${t.questions ? Math.round((t.correct / t.questions) * 100) : 0}%"></span></div>
+            </a>`;
+          })
+          .join("")}
+      </div>`;
+  }
+
+  function topicTitle() {
+    if (!topicSlug || topicSlug === "all") return "Все темы";
+    const t = overview.topics.find((x) => x.slug === topicSlug);
+    return t ? t.title : "Тема";
+  }
+
+  function renderQuestion() {
+    const q = questions[index];
+    answered = false;
+    root.innerHTML = `
+      <div class="quiz-top">
+        <a class="btn sm quiet" href="/practice?program=${esc(slug)}">← Темы</a>
+        <span class="small muted">${esc(topicTitle())}</span>
+        <span class="small mono">${index + 1} / ${questions.length}</span>
+      </div>
+      <div class="bar thin" style="margin-bottom:20px"><span style="width:${Math.round((index / questions.length) * 100)}%"></span></div>
+      <div class="card pad-lg stack">
+        <h2 class="q-text">${esc(q.text)}</h2>
+        <div class="options" id="options">
+          ${q.options.map((o, i) => `<button type="button" class="option" data-i="${i}"><span class="key">${"АБВГ"[i]}</span><span>${esc(o)}</span></button>`).join("")}
+        </div>
+        <div id="verdict"></div>
+        <div class="row between">
+          <span class="tiny faint">${q.laborFunction ? `Трудовая функция ${esc(q.laborFunction)}` : ""}</span>
+          <button class="btn" id="next" type="button" hidden>${index + 1 === questions.length ? "Завершить" : "Дальше"}</button>
+        </div>
+      </div>`;
+    document.getElementById("options").addEventListener("click", onAnswer);
+    document.getElementById("next").addEventListener("click", () => {
+      index += 1;
+      if (index >= questions.length) renderSummary();
+      else renderQuestion();
+    });
+  }
+
+  async function onAnswer(e) {
+    const btn = e.target.closest(".option");
+    if (!btn || answered) return;
+    answered = true;
+    const q = questions[index];
+    const selected = Number(btn.dataset.i);
+    const buttons = [...document.querySelectorAll(".option")];
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const res = await api("/api/practice/answers", { body: { questionId: q.id, selectedIndex: selected, optionOrder: q.optionOrder } });
+      buttons[res.correctIndex].classList.add("correct");
+      if (!res.correct) btn.classList.add("wrong");
+      else correctCount += 1;
+      document.getElementById("verdict").innerHTML = res.correct
+        ? `<div class="verdict ok"><div><b>Верно</b></div></div>`
+        : `<div class="verdict bad"><div><b>Неверно</b><span>Правильный вариант — ${"АБВГ"[res.correctIndex]}. Вопрос ещё вернётся в следующих тренировках.</span></div></div>`;
+      const next = document.getElementById("next");
+      next.hidden = false;
+      next.focus();
+    } catch (err) {
+      answered = false;
+      buttons.forEach((b) => (b.disabled = false));
+      App.toast(err.message);
+    }
+  }
+
+  function renderSummary() {
+    const pct = Math.round((correctCount / questions.length) * 100);
+    root.innerHTML = `
+      <div class="card pad-lg summary">
+        <div class="ring ${pct >= 75 ? "ok" : pct < 50 ? "bad" : ""}" style="--v:${pct}"><div><b>${correctCount}/${questions.length}</b><span>верно</span></div></div>
+        <div>
+          <h2>${pct >= 75 ? "Хороший результат" : pct >= 50 ? "Есть над чем поработать" : "Тему стоит повторить"}</h2>
+          <p class="muted" style="margin-top:8px">${esc(topicTitle())}. Вопросы с ошибками вернутся первыми в следующей тренировке.</p>
+        </div>
+        <div class="row" style="justify-content:center">
+          <button class="btn" id="again" type="button">Ещё ${SESSION} вопросов</button>
+          <a class="btn ghost" href="/practice?program=${esc(slug)}">К темам</a>
+          <a class="btn quiet" href="/cabinet">В кабинет</a>
+        </div>
+      </div>`;
+    document.getElementById("again").addEventListener("click", startSession);
+  }
+
+  async function startSession() {
+    const topic = topicSlug && topicSlug !== "all" ? `&topic=${encodeURIComponent(topicSlug)}` : "";
+    questions = await api(`/api/practice/${slug}/questions?count=${SESSION}${topic}`);
+    index = 0;
+    correctCount = 0;
+    if (!questions.length) {
+      root.innerHTML = `<div class="card empty">По этой теме пока нет тренировочных вопросов. <a href="/practice?program=${esc(slug)}">Выбрать другую</a></div>`;
+      return;
+    }
+    renderQuestion();
+  }
+
+  (async () => {
+    const me = await App.shell({ active: "practice" });
+    if (!App.requireLogin(me)) return;
+    try {
+      if (!slug) {
+        const { programs } = await api("/api/programs");
+        slug = programs.find((p) => p.status === "active").slug;
+      }
+      overview = await api(`/api/practice/${slug}`);
+      if (topicSlug) await startSession();
+      else renderPicker();
+    } catch (err) {
+      root.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  })();
+</script>
+</body>
+</html>

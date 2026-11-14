@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startTestServer, loginReviewer, pool } = require("../test-support/helpers");
+const { startTestServer, loginExpert, pool } = require("../test-support/helpers");
 
 let server, baseUrl;
 
@@ -17,7 +17,7 @@ test("login rejects a wrong password", async () => {
   const res = await fetch(`${baseUrl}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: "reviewer@example.ru", password: "not-the-password" }),
+    body: JSON.stringify({ email: "expert@example.ru", password: "not-the-password" }),
   });
   assert.equal(res.status, 401);
 });
@@ -42,12 +42,12 @@ test("/api/auth/me 401s without a session", async () => {
 });
 
 test("full login -> me -> protected route -> logout -> me cycle", async () => {
-  const { cookie, reviewer } = await loginReviewer(baseUrl);
-  assert.equal(reviewer.email, "reviewer@example.ru");
+  const { cookie, expert: reviewer } = await loginExpert(baseUrl);
+  assert.equal(reviewer.email, "expert@example.ru");
 
   const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } });
   assert.equal(meRes.status, 200);
-  assert.equal((await meRes.json()).email, "reviewer@example.ru");
+  assert.equal((await meRes.json()).email, "expert@example.ru");
 
   const listRes = await fetch(`${baseUrl}/api/assessments`, { headers: { Cookie: cookie } });
   assert.equal(listRes.status, 200);
@@ -82,7 +82,7 @@ test("repeated failed logins lock the email out, even for the correct password",
     assert.equal(locked.status, 429);
     assert.ok(locked.headers.get("retry-after"));
   } finally {
-    await pool.query("DELETE FROM login_attempts WHERE key = $1 OR at >= $2", [`email:${email}`, startedAt]);
+    await pool.query("DELETE FROM login_attempts WHERE key = $1 OR (key LIKE 'ip:%' AND at >= $2)", [`email:${email}`, startedAt]);
   }
 });
 
@@ -100,7 +100,7 @@ test("lockout also applies to a real reviewer, and a successful login resets the
     assert.equal((await login(email, "correct-horse-battery")).status, 200);
   } finally {
     await pool.query("DELETE FROM reviewers WHERE email = $1", [email]);
-    await pool.query("DELETE FROM login_attempts WHERE key = $1 OR at >= $2", [`email:${email}`, startedAt]);
+    await pool.query("DELETE FROM login_attempts WHERE key = $1 OR (key LIKE 'ip:%' AND at >= $2)", [`email:${email}`, startedAt]);
   }
 });
 

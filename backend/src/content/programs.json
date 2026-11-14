@@ -1,0 +1,200 @@
+{
+  "platform": {
+    "name": "Периметр",
+    "tagline": "Сертификация специалистов по информационной безопасности на основе профессиональных стандартов",
+    "certificatePrefix": "PRM"
+  },
+  "tracks": [
+    {
+      "slug": "cns",
+      "code": "CNS",
+      "title": "Безопасность компьютерных систем и сетей",
+      "standardCode": "06.032",
+      "description": "Защита операционных систем, сетевой инфраструктуры и прикладного ПО: от обслуживания средств защиты до оценки защищённости и разработки."
+    },
+    {
+      "slug": "tns",
+      "code": "TNS",
+      "title": "Защита информации в телекоммуникационных системах и сетях",
+      "standardCode": "06.030",
+      "description": "Сети электросвязи и средства их защиты от несанкционированного доступа и компьютерных атак: эксплуатация, мониторинг, разработка, экспертиза."
+    },
+    {
+      "slug": "ais",
+      "code": "AIS",
+      "title": "Защита информации в автоматизированных системах",
+      "standardCode": "06.033",
+      "description": "Системы защиты информации автоматизированных систем, в том числе на объектах критической информационной инфраструктуры."
+    },
+    {
+      "slug": "tip",
+      "code": "TIP",
+      "title": "Техническая защита информации",
+      "standardCode": "06.034",
+      "description": "Защита от утечки по техническим каналам и от несанкционированного доступа: установка, контроль защищённости, аттестация, разработка средств защиты."
+    },
+    {
+      "slug": "fis",
+      "code": "FIS",
+      "title": "Информационная безопасность в кредитно-финансовой сфере",
+      "standardCode": "06.053",
+      "description": "Защита информации в банках и финансовых организациях: средства защиты, инциденты, риски, методология и контроль."
+    }
+  ],
+  "programs": [
+    {
+      "slug": "cns-a", "code": "CNS-A", "track": "cns", "level": 1, "levelTitle": "Базовый уровень",
+      "title": "Администратор безопасности компьютерных систем и сетей",
+      "summary": "Подтверждает, что специалист умеет обслуживать и администрировать средства защиты информации в операционных системах, компьютерных сетях и прикладном ПО.",
+      "audience": "Начинающие специалисты по ИБ, сетевые и системные администраторы, студенты старших курсов.",
+      "standardCode": "06.032", "generalizedFunctions": ["A", "B"], "status": "active",
+      "exam": { "questions": 40, "timeLimitMinutes": 60, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 7
+    },
+    {
+      "slug": "cns-p", "code": "CNS-P", "track": "cns", "level": 2, "levelTitle": "Профессиональный уровень",
+      "title": "Аналитик защищённости компьютерных систем и сетей",
+      "summary": "Оценка уровня безопасности: контрольные проверки, политики безопасности, инструментальный мониторинг, участие в расследовании инцидентов.",
+      "audience": "Специалисты с опытом администрирования средств защиты.",
+      "standardCode": "06.032", "generalizedFunctions": ["C"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 14
+    },
+    {
+      "slug": "cns-e", "code": "CNS-E", "track": "cns", "level": 3, "levelTitle": "Экспертный уровень",
+      "title": "Архитектор средств защиты компьютерных систем и сетей",
+      "summary": "Разработка программно-аппаратных средств защиты информации и руководство такой разработкой.",
+      "audience": "Ведущие инженеры и руководители разработки средств защиты.",
+      "standardCode": "06.032", "generalizedFunctions": ["D", "E"], "status": "planned",
+      "exam": { "questions": 50, "timeLimitMinutes": 90, "practicalTasks": 3 },
+      "pass": { "total": 75, "theoryPercent": 65, "practicalScore": 60 },
+      "validityYears": 3, "retakeCooldownDays": 30
+    },
+
+    {
+      "slug": "tns-a", "code": "TNS-A", "track": "tns", "level": 1, "levelTitle": "Базовый уровень",
+      "title": "Специалист по эксплуатации средств защиты сетей электросвязи",
+      "summary": "Установка, бесперебойная работа и обслуживание сетей электросвязи и средств их защиты; мониторинг защищённости в процессе эксплуатации.",
+      "audience": "Инженеры связи и специалисты по защите телекоммуникационных сетей в начале карьеры.",
+      "standardCode": "06.030", "generalizedFunctions": ["A", "B", "C"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 60, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 7
+    },
+    {
+      "slug": "tns-p", "code": "TNS-P", "track": "tns", "level": 2, "levelTitle": "Профессиональный уровень",
+      "title": "Разработчик средств защиты сетей электросвязи",
+      "summary": "Анализ угроз в сетях электросвязи, разработка средств и систем защиты, организация функционирования сетей связи специального назначения.",
+      "audience": "Специалисты с опытом эксплуатации и защиты сетей электросвязи.",
+      "standardCode": "06.030", "generalizedFunctions": ["D", "E"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 14
+    },
+    {
+      "slug": "tns-e", "code": "TNS-E", "track": "tns", "level": 3, "levelTitle": "Экспертный уровень",
+      "title": "Эксперт по защите сетей электросвязи",
+      "summary": "Управление развитием средств защиты, рисками и отношениями с регуляторами; экспертиза проектных решений.",
+      "audience": "Руководители направлений и ведущие эксперты.",
+      "standardCode": "06.030", "generalizedFunctions": ["F", "G"], "status": "planned",
+      "exam": { "questions": 30, "timeLimitMinutes": 60, "practicalTasks": 2 },
+      "pass": { "total": 75, "theoryPercent": 65, "practicalScore": 60 },
+      "validityYears": 3, "retakeCooldownDays": 30
+    },
+
+    {
+      "slug": "ais-a", "code": "AIS-A", "track": "ais", "level": 1, "levelTitle": "Базовый уровень",
+      "title": "Специалист по защите информации в автоматизированных системах",
+      "summary": "Обслуживание систем защиты информации и обеспечение защиты информации в автоматизированных системах в процессе эксплуатации.",
+      "audience": "Администраторы и инженеры по защите информации в организациях.",
+      "standardCode": "06.033", "generalizedFunctions": ["A", "B"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 60, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 7
+    },
+    {
+      "slug": "ais-p", "code": "AIS-P", "track": "ais", "level": 2, "levelTitle": "Профессиональный уровень",
+      "title": "Разработчик систем защиты автоматизированных систем",
+      "summary": "Проектирование и разработка систем защиты информации автоматизированных систем.",
+      "audience": "Специалисты с опытом эксплуатации систем защиты.",
+      "standardCode": "06.033", "generalizedFunctions": ["C"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 14
+    },
+    {
+      "slug": "ais-e", "code": "AIS-E", "track": "ais", "level": 3, "levelTitle": "Экспертный уровень",
+      "title": "Архитектор требований к защите автоматизированных систем",
+      "summary": "Формирование требований к защите информации в автоматизированных системах и обоснование решений.",
+      "audience": "Ведущие специалисты и руководители проектов по защите информации.",
+      "standardCode": "06.033", "generalizedFunctions": ["D"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 75, "theoryPercent": 65, "practicalScore": 60 },
+      "validityYears": 3, "retakeCooldownDays": 30
+    },
+
+    {
+      "slug": "tip-a", "code": "TIP-A", "track": "tip", "level": 1, "levelTitle": "Базовый уровень",
+      "title": "Техник по установке и обслуживанию средств защиты информации",
+      "summary": "Установка и техническое обслуживание средств защиты информации и защищённых средств обработки информации.",
+      "audience": "Техники и инженеры, начинающие работать с техническими средствами защиты.",
+      "standardCode": "06.034", "generalizedFunctions": ["A", "B"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 60, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 7
+    },
+    {
+      "slug": "tip-p", "code": "TIP-P", "track": "tip", "level": 2, "levelTitle": "Профессиональный уровень",
+      "title": "Инженер по контролю защищённости информации",
+      "summary": "Производство, сервис и ремонт средств защиты от утечки по техническим каналам и от несанкционированного доступа; контроль защищённости информации.",
+      "audience": "Инженеры с опытом обслуживания средств защиты.",
+      "standardCode": "06.034", "generalizedFunctions": ["C", "D", "E"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 14
+    },
+    {
+      "slug": "tip-e", "code": "TIP-E", "track": "tip", "level": 3, "levelTitle": "Экспертный уровень",
+      "title": "Эксперт по технической защите информации",
+      "summary": "Разработка средств защиты, проектирование и аттестация объектов информатизации, сертификационные испытания, организация работ по защите информации.",
+      "audience": "Ведущие инженеры, аттестующие специалисты, руководители работ.",
+      "standardCode": "06.034", "generalizedFunctions": ["F", "G", "H", "I", "J", "K", "L"], "status": "planned",
+      "exam": { "questions": 50, "timeLimitMinutes": 90, "practicalTasks": 3 },
+      "pass": { "total": 75, "theoryPercent": 65, "practicalScore": 60 },
+      "validityYears": 3, "retakeCooldownDays": 30
+    },
+
+    {
+      "slug": "fis-a", "code": "FIS-A", "track": "fis", "level": 1, "levelTitle": "Базовый уровень",
+      "title": "Специалист по средствам защиты информации в финансовой организации",
+      "summary": "Обеспечение функционирования систем и средств защиты информации в организациях кредитно-финансовой сферы.",
+      "audience": "Специалисты служб ИБ банков и финансовых организаций.",
+      "standardCode": "06.053", "generalizedFunctions": ["A"], "status": "planned",
+      "exam": { "questions": 30, "timeLimitMinutes": 45, "practicalTasks": 2 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 7
+    },
+    {
+      "slug": "fis-p", "code": "FIS-P", "track": "fis", "level": 2, "levelTitle": "Профессиональный уровень",
+      "title": "Аналитик информационной безопасности финансовой организации",
+      "summary": "Управление инцидентами и рисками информационной безопасности, методология и контроль, операционная надёжность.",
+      "audience": "Аналитики и специалисты по рискам ИБ с опытом работы в финансовой сфере.",
+      "standardCode": "06.053", "generalizedFunctions": ["B", "C", "D", "E"], "status": "planned",
+      "exam": { "questions": 50, "timeLimitMinutes": 90, "practicalTasks": 3 },
+      "pass": { "total": 70, "theoryPercent": 60, "practicalScore": 50 },
+      "validityYears": 3, "retakeCooldownDays": 14
+    },
+    {
+      "slug": "fis-e", "code": "FIS-E", "track": "fis", "level": 3, "levelTitle": "Экспертный уровень",
+      "title": "Руководитель по информационной безопасности финансовой организации",
+      "summary": "Организация процессов обеспечения информационной безопасности в организациях кредитно-финансовой сферы.",
+      "audience": "Руководители служб информационной безопасности.",
+      "standardCode": "06.053", "generalizedFunctions": ["F"], "status": "planned",
+      "exam": { "questions": 40, "timeLimitMinutes": 75, "practicalTasks": 2 },
+      "pass": { "total": 75, "theoryPercent": 65, "practicalScore": 60 },
+      "validityYears": 3, "retakeCooldownDays": 30
+    }
+  ]
+}

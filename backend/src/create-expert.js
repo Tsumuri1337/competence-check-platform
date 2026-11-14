@@ -1,4 +1,4 @@
-// Административный CLI: создание учётки ревьюера и сброс забытого пароля.
+// Административный CLI: создание учётки эксперта и сброс забытого пароля.
 // Формы саморегистрации и сброса по email нет — осознанно (см. backend/README.md).
 const { query, pool } = require("./db");
 const { hashPassword, validatePasswordStrength } = require("./lib/auth");
@@ -6,7 +6,7 @@ const { hashPassword, validatePasswordStrength } = require("./lib/auth");
 async function main() {
   const [, , fullName, email, password, role] = process.argv;
   if (!fullName || !email || !password) {
-    console.error('Использование: node src/create-reviewer.js "Имя Фамилия" email@example.ru пароль [role]');
+    console.error('Использование: node src/create-expert.js "Имя Фамилия" email@example.ru пароль [role]');
     process.exitCode = 1;
     return;
   }
@@ -24,21 +24,21 @@ async function main() {
     await query("UPDATE reviewers SET full_name = $1, password_hash = $2, role = $3 WHERE id = $4", [
       fullName,
       passwordHash,
-      role || "reviewer",
+      role || "expert",
       id,
     ]);
     // Пароль сменили — старые сессии (возможно, чужие) больше недействительны.
     const revoked = await query("DELETE FROM reviewer_sessions WHERE reviewer_id = $1", [id]);
     await query("DELETE FROM login_attempts WHERE key = $1", [`email:${email.trim().toLowerCase()}`]);
-    console.log(`Обновлён существующий ревьюер: ${email} (отозвано сессий: ${revoked.rowCount}, блокировка входа снята)`);
+    console.log(`Обновлён существующий эксперт: ${email} (отозвано сессий: ${revoked.rowCount}, блокировка входа снята)`);
   } else {
     await query("INSERT INTO reviewers (full_name, email, role, password_hash) VALUES ($1, $2, $3, $4)", [
       fullName,
       email,
-      role || "reviewer",
+      role || "expert",
       passwordHash,
     ]);
-    console.log(`Создан ревьюер: ${email}`);
+    console.log(`Создан эксперт: ${email}`);
   }
 }
 

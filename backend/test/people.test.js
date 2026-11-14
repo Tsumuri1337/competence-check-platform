@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startTestServer, uniqueEmail, registerPerson, cleanupPerson, cookieFrom, TEST_PASSWORD, pool } = require("../test-support/helpers");
+const { startTestServer, uniqueEmail, registerPerson, cleanupPerson, cookieFrom, json, TEST_PASSWORD, pool } = require("../test-support/helpers");
 
 let server, baseUrl;
 const emails = [];
@@ -25,22 +25,15 @@ test.after(async () => {
   await pool.end();
 });
 
-async function post(path, body, cookie) {
-  return fetch(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
-    body: JSON.stringify(body),
-  });
-}
+const post = (path, body, cookie) => fetch(`${baseUrl}${path}`, json(cookie, body));
 
-test("register validates phone, password, context and requires OSINT consent", async () => {
-  const base = { fullName: "Иван Петров", email: newEmail("reg-invalid"), phone: "+7 900 000-00-00", password: TEST_PASSWORD, context: "candidate", osintConsent: true };
+test("register validates the name, email, password and requires consent", async () => {
+  const base = { fullName: "Иван Петров", email: newEmail("reg-invalid"), password: TEST_PASSWORD, consent: true };
   for (const [patch, needle] of [
-    [{ phone: "abc" }, "телефон"],
+    [{ fullName: " " }, "ФИО"],
+    [{ email: "not-an-email" }, "email"],
     [{ password: "short" }, "пароль"],
-    [{ context: "boss" }, "context"],
-    [{ osintConsent: false }, "согласие"],
-    [{ osintUsername: "bad name!" }, "никнейм"],
+    [{ consent: false }, "согласие"],
   ]) {
     const res = await post("/api/people/register", { ...base, ...patch });
     assert.equal(res.status, 400);
@@ -50,14 +43,15 @@ test("register validates phone, password, context and requires OSINT consent", a
 
 test("register -> me -> logout -> login cycle", async () => {
   const email = newEmail("reg-cycle");
-  const { cookie } = await registerPerson(baseUrl, { email, fullName: "Анна Смирнова", context: "employee" });
+  const { cookie } = await registerPerson(baseUrl, { email, fullName: "Анна Смирнова" });
 
   const me = await fetch(`${baseUrl}/api/people/me`, { headers: { Cookie: cookie } }).then((r) => r.json());
   assert.equal(me.email, email);
   assert.equal(me.fullName, "Анна Смирнова");
-  assert.equal(me.phone, "+79001234567");
-  assert.equal(me.context, "employee");
-  assert.deepEqual(me.assessments, []);
+  assert.deepEqual(me.attempts, []);
+  assert.deepEqual(me.certificates, []);
+  // Прежнего разделения «кандидат / сотрудник» больше нет.
+  assert.equal("context" in me, false);
 
   await post("/api/people/logout", {}, cookie);
   assert.equal((await fetch(`${baseUrl}/api/people/me`, { headers: { Cookie: cookie } })).status, 401);
@@ -70,50 +64,18 @@ test("register -> me -> logout -> login cycle", async () => {
   assert.equal(again.status, 200);
 });
 
-test("a reviewer session cookie is not accepted as a person session and vice versa", async () => {
+test("an expert session cookie is not accepted as a participant session and vice versa", async () => {
   const email = newEmail("reg-separate");
   const { cookie } = await registerPerson(baseUrl, { email });
-  const reviewerCookie = cookie.replace("person_session=", "reviewer_session=");
-  assert.equal((await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: reviewerCookie } })).status, 401);
+  const expertCookie = cookie.replace("person_session=", "reviewer_session=");
+  assert.equal((await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: expertCookie } })).status, 401);
   assert.equal((await fetch(`${baseUrl}/api/assessments`, { headers: { Cookie: cookie } })).status, 401);
 });
 
-test("repeated failed person logins lock the email out", async () => {
+test("repeated failed participant logins lock the email out", async () => {
   const email = newEmail("reg-lockout");
   await registerPerson(baseUrl, { email });
   for (let i = 0; i < 5; i++) assert.equal((await post("/api/people/login", { email, password: "wrong-password-1" })).status, 401);
   const locked = await post("/api/people/login", { email, password: TEST_PASSWORD });
   assert.equal(locked.status, 429);
-});
-
-test("profile update changes the phone and validates the nickname", async () => {
-  const email = newEmail("reg-profile");
-  const { cookie } = await registerPerson(baseUrl, { email });
-  const patch = (body) =>
-    fetch(`${baseUrl}/api/people/me`, { method: "PATCH", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
-  assert.equal((await patch({ osintUsername: "no spaces allowed" })).status, 400);
-  const ok = await patch({ phone: "8 (999) 111-22-33" });
-  assert.equal(ok.status, 200);
-  const me = await fetch(`${baseUrl}/api/people/me`, { headers: { Cookie: cookie } }).then((r) => r.json());
-  assert.equal(me.phone, "89991112233");
-});
-
-test("candidate can add and delete a claimed certificate; manual-only vendors are marked needs_manual", async () => {
-  const email = newEmail("reg-cert");
-  const { cookie } = await registerPerson(baseUrl, { email });
-  const res = await post("/api/people/me/certificates", { catalogId: "huawei-hcia-security", credentialId: "HW-123456" }, cookie);
-  assert.equal(res.status, 201);
-  const cert = await res.json();
-  assert.equal(cert.vendor, "Huawei");
-  assert.equal(cert.status, "needs_manual");
-  assert.match(cert.statusDetail, /HW-123456/);
-  assert.ok(cert.topics.includes("firewall"));
-
-  assert.equal((await post("/api/people/me/certificates", { catalogId: "nope" }, cookie)).status, 400);
-  assert.equal((await post("/api/people/me/certificates", { vendor: "X", name: "Y", url: "javascript:alert(1)" }, cookie)).status, 400);
-
-  const del = await fetch(`${baseUrl}/api/people/me/certificates/${cert.id}`, { method: "DELETE", headers: { Cookie: cookie } });
-  assert.equal(del.status, 200);
-  const me = await fetch(`${baseUrl}/api/people/me`, { headers: { Cookie: cookie } }).then((r) => r.json());
-  assert.equal(me.certificates.length, 0);
 });

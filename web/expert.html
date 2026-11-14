@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Кабинет эксперта — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .auth { max-width: 420px; margin: 32px auto 0; }
+  .who b { display: block; }
+  .who span { font-size: 13px; color: var(--ink-3); }
+  .score-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: center; }
+  .checks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .chk { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+  .chk span { display: block; font-size: 12.5px; color: var(--ink-3); }
+  .chk b { font-family: var(--mono); font-size: 18px; }
+  .chk.ok b { color: var(--ok); } .chk.bad b { color: var(--bad); }
+  .rubric { background: var(--warn-soft); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+  .rubric b { color: var(--warn); display: block; font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 4px; }
+  .answer { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; font-size: 14.5px; }
+  .ai-hint { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 12px 14px; font-size: 13.5px; }
+  .grade { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+  .grade textarea.input { min-height: 46px; height: 46px; padding-top: 11px; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .point { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+  .point:last-child { border-bottom: 0; }
+  .point span { display: block; font-size: 13px; color: var(--ink-2); }
+  .topic { display: grid; grid-template-columns: minmax(0, 1fr) 120px 52px; gap: 12px; align-items: center; font-size: 14px; padding: 6px 0; }
+  .topic .val { font-family: var(--mono); font-size: 13px; text-align: right; color: var(--ink-2); }
+  .qrow { display: flex; gap: 10px; font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .qrow i { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; color: #fff; }
+  .qrow i.ok { background: var(--ok); } .qrow i.bad { background: var(--bad); } .qrow i.skip { background: var(--ink-3); }
+  @media (max-width: 720px) {
+    .score-card, .cols { grid-template-columns: 1fr; }
+    .checks { grid-template-columns: 1fr; }
+    .grade { grid-template-columns: 1fr; }
+    .topic { grid-template-columns: minmax(0, 1fr) 52px; } .topic .bar { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap" id="root"><div class="skeleton" style="min-height:360px"></div></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, fmtDate, fmtDateTime, plural, attemptBadge } = App;
+  const root = document.getElementById("root");
+  let expert = null;
+  let filter = "review";
+
+  // Сессия эксперта истекла — показываем вход, не теряя адрес.
+  function guard(err) {
+    if (err.status === 401) {
+      expert = null;
+      renderLogin("Сессия истекла — войдите снова.");
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- Вход ----------
+  function renderLogin(message) {
+    root.innerHTML = `
+      <div class="auth stack">
+        <div><span class="eyebrow">Для экспертов</span><h1 style="font-size:28px;margin-top:8px">Кабинет эксперта</h1>
+        <p class="muted" style="margin-top:6px">Проверка практических заданий и вынесение результатов экзамена.</p></div>
+        <form class="card pad-lg stack" id="login">
+          ${message ? `<div class="alert warn">${esc(message)}</div>` : ""}
+          <div class="field"><label for="email">Email</label><input class="input" id="email" type="email" autocomplete="username" required /></div>
+          <div class="field"><label for="password">Пароль</label><input class="input" id="password" type="password" autocomplete="current-password" required /></div>
+          <div class="alert bad" id="error" hidden role="alert"></div>
+          <button class="btn lg block" type="submit">Войти</button>
+        </form>
+        <p class="tiny faint" style="text-align:center">Учётные записи экспертов создаёт администратор. Участникам — <a href="/login">сюда</a>.</p>
+      </div>`;
+    document.getElementById("login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        expert = await api("/api/auth/login", { body: { email: document.getElementById("email").value, password: document.getElementById("password").value } });
+        route();
+      } catch (err) {
+        const box = document.getElementById("error");
+        box.textContent = err.message;
+        box.hidden = false;
+      }
+    });
+  }
+
+  function topBar(title, back) {
+    return `
+      <div class="row between" style="margin-bottom:24px">
+        <div class="row">${back ? `<a class="btn sm ghost" href="#">← Очередь</a>` : ""}<h1 style="font-size:clamp(24px,3vw,32px)">${title}</h1></div>
+        <div class="row">
+          <div class="who" style="text-align:right"><b class="small">${esc(expert.fullName)}</b><span>${esc(expert.email)}</span></div>
+          <button class="btn sm quiet" id="pw-btn" type="button">Сменить пароль</button>
+          <button class="btn sm quiet" id="logout" type="button">Выйти</button>
+        </div>
+      </div>
+      <form class="card stack" id="pw-form" hidden style="max-width:420px;margin-bottom:24px">
+        <div class="card-title">Смена пароля</div>
+        <div class="field"><label for="pw-cur">Текущий пароль</label><input class="input" id="pw-cur" type="password" autocomplete="current-password" required /></div>
+        <div class="field"><label for="pw-new">Новый пароль</label><input class="input" id="pw-new" type="password" autocomplete="new-password" required /><span class="hint">Не короче 10 символов. Остальные ваши сессии будут завершены.</span></div>
+        <div class="alert bad" id="pw-error" hidden></div>
+        <div class="row"><button class="btn sm" type="submit">Сохранить</button></div>
+      </form>`;
+  }
+  function bindTopBar() {
+    document.getElementById("logout").addEventListener("click", async () => {
+      await api("/api/auth/logout", { method: "POST" });
+      expert = null;
+      location.hash = "";
+      renderLogin();
+    });
+    const form = document.getElementById("pw-form");
+    document.getElementById("pw-btn").addEventListener("click", () => (form.hidden = !form.hidden));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const box = document.getElementById("pw-error");
+      box.hidden = true;
+      try {
+        await api("/api/auth/change-password", { body: { currentPassword: document.getElementById("pw-cur").value, newPassword: document.getElementById("pw-new").value } });
+        form.reset();
+        form.hidden = true;
+        App.toast("Пароль изменён");
+      } catch (err) {
+        box.textContent = err.message;
+        box.hidden = false;
+      }
+    });
+  }
+
+  // ---------- Очередь ----------
+  const FILTERS = [["review", "Ждут проверки"], ["", "Все попытки"], ["done", "Завершённые"], ["practical", "Пишут практику"], ["theory", "Сдают теорию"]];
+
+  async function renderQueue() {
+    root.innerHTML = `${topBar("Попытки экзамена")}
+      <div class="tabs" id="filters">${FILTERS.map(([k, label]) => `<button type="button" data-f="${k}" class="${k === filter ? "active" : ""}">${label}</button>`).join("")}</div>
+      <div class="card" style="margin-top:16px;padding:8px" id="list"><div class="skeleton"></div></div>`;
+    bindTopBar();
+    document.getElementById("filters").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      filter = b.dataset.f;
+      renderQueue();
+    });
+    try {
+      const rows = await api(`/api/assessments${filter ? `?stage=${filter}` : ""}`);
+      document.getElementById("list").innerHTML = rows.length
+        ? `<div class="table-wrap"><table class="table">
+            <thead><tr><th>Участник</th><th>Программа</th><th>Состояние</th><th>Балл</th><th>Начата</th></tr></thead>
+            <tbody>${rows
+              .map(
+                (a) => `<tr class="clickable" data-id="${a.id}" tabindex="0">
+                  <td><b>${esc(a.fullName)}</b><div class="tiny faint">${esc(a.email)}</div></td>
+                  <td><span class="code-tag">${esc(a.program ? a.program.code : "—")}</span></td>
+                  <td>${attemptBadge(a)}${a.stage === "review" && a.ungraded ? `<div class="tiny faint" style="margin-top:4px">не оценено: ${a.ungraded}</div>` : ""}</td>
+                  <td class="mono">${a.score === null ? "—" : a.score}${a.score !== null && a.scoreProvisional ? '<span class="faint" title="Предварительный балл">*</span>' : ""}</td>
+                  <td class="small muted">${fmtDate(a.createdAt)}</td>
+                </tr>`
+              )
+              .join("")}</tbody></table></div>
+            <p class="tiny faint" style="padding:8px 12px">* предварительный балл: практика ещё не оценена экспертом.</p>`
+        : `<div class="empty">${filter === "review" ? "Нет работ, ожидающих проверки." : "Попыток нет."}</div>`;
+      document.getElementById("list").querySelectorAll("tr[data-id]").forEach((tr) => {
+        const open = () => (location.hash = `a=${tr.dataset.id}`);
+        tr.addEventListener("click", open);
+        tr.addEventListener("keydown", (e) => e.key === "Enter" && open());
+      });
+    } catch (err) {
+      if (!guard(err)) document.getElementById("list").innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  }
+
+  // ---------- Отчёт по попытке ----------
+  function scorePanel(r) {
+    const s = r.score;
+    const a = r.attempt;
+    const chk = (label, c, unit = "") =>
+      `<div class="chk ${c.ok === true ? "ok" : c.ok === false ? "bad" : ""}"><span>${label} · нужно ${c.required}${unit}</span><b>${c.value === null ? "—" : c.value + unit}</b></div>`;
+    const total = a.result ? a.finalScore : s.total;
+    return `<section class="card pad-lg stack">
+      <div class="score-card">
+        <div class="ring ${a.result === "passed" ? "ok" : a.result === "failed" ? "bad" : ""}" style="--v:${total ?? 0}"><div><b>${total ?? "—"}</b><span>${a.result ? "итог" : s.provisional ? "предварительно" : "итог"}</span></div></div>
+        <div class="stack sm">
+          <div class="checks">${chk("Теория", s.checks.theory, "%")}${chk("Практика", s.checks.practical)}${chk("Итоговый балл", s.checks.total)}</div>
+          ${s.provisional && !a.result ? `<p class="small muted">Балл предварительный: ${esc(s.provisionalReasons.join("; "))}.</p>` : ""}
+          ${s.pace ? `<p class="small muted">Темп: медиана ${s.pace.medianSeconds} с на вопрос, всего ${s.pace.totalMinutes} мин; быстрее ${s.method.rapidGuessSeconds} с — ${plural(s.pace.rapidGuesses, "ответ", "ответа", "ответов")}.</p>` : ""}
+        </div>
+      </div>
+      ${(s.flags || []).map((f) => `<div class="alert warn"><b>Обратите внимание.</b> ${esc(f)}</div>`).join("")}
+      ${finalizeBlock(r)}
+    </section>`;
+  }
+
+  function finalizeBlock(r) {
+    const a = r.attempt;
+    if (a.result) {
+      const c = r.certificate;
+      return `<hr class="divider" />
+        <div class="stack sm">
+          <div class="row">${a.result === "passed" ? '<span class="badge ok">Экзамен сдан</span>' : '<span class="badge bad">Экзамен не сдан</span>'}<span class="small muted">Результат вынесен ${fmtDateTime(a.finalizedAt)}${a.resultReason ? ` · ${esc(a.resultReason)}` : ""}</span></div>
+          ${
+            c
+              ? `<div class="row"><span class="small">Сертификат <a class="mono" href="/certificate?n=${encodeURIComponent(c.number)}" target="_blank" rel="noopener">${esc(c.number)}</a></span>${
+                  c.status === "valid" ? '<span class="badge ok">Действителен</span>' : c.status === "revoked" ? '<span class="badge bad">Отозван</span>' : '<span class="badge warn">Истёк</span>'
+                }</div>
+                ${
+                  c.status === "valid"
+                    ? `<details class="fold"><summary class="small">Отозвать сертификат</summary>
+                        <form class="stack sm" id="revoke" style="margin-top:10px;max-width:520px">
+                          <input class="input" id="revoke-reason" placeholder="Причина отзыва — её увидят при проверке сертификата" required minlength="5" />
+                          <div class="row"><button class="btn sm danger" type="submit">Отозвать</button><span class="tiny faint">Действие необратимо.</span></div>
+                        </form></details>`
+                    : c.revokedReason
+                      ? `<p class="small muted">Причина отзыва: ${esc(c.revokedReason)}</p>`
+                      : ""
+                }`
+              : ""
+          }
+        </div>`;
+    }
+    if (a.stage !== "review") return `<hr class="divider" /><p class="small muted">Участник ещё не завершил экзамен (${App.STAGE_LABEL[a.stage].toLowerCase()}).</p>`;
+    if (!r.canFinalize) return `<hr class="divider" /><p class="small muted">Чтобы вынести результат, оцените все практические задания ниже.</p>`;
+    const pass = r.score.outcome === "passed";
+    return `<hr class="divider" />
+      <div class="stack sm">
+        <div class="alert ${pass ? "ok" : "bad"}">${
+          pass
+            ? `По порогам программы экзамен <b>сдан</b> с баллом ${r.score.total}. После подтверждения участнику будет выдан сертификат.`
+            : `По порогам программы экзамен <b>не сдан</b> (балл ${r.score.total}). Сертификат выдан не будет.`
+        }</div>
+        <label class="check"><input type="checkbox" id="confirm-final" /><span>Я проверил оценки. Результат окончательный: после вынесения изменить оценки нельзя.</span></label>
+        <div class="row"><button class="btn" id="finalize" type="button" disabled>Вынести результат</button></div>
+      </div>`;
+  }
+
+  function practicalSection(r) {
+    const ai = new Map(((r.aiSummary && r.aiSummary.content.practicalAssessments) || []).map((p) => [p.taskId, p]));
+    const locked = Boolean(r.attempt.result);
+    if (!r.practicalSubmissions.length) return `<section class="card pad-lg"><h3>Практические задания</h3><p class="muted small" style="margin-top:6px">Ответов пока нет.</p></section>`;
+    return `<section class="card pad-lg stack lg">
+      <div class="row between"><h3>Практические задания</h3><span class="small muted">отправлено ${r.practicalSubmissions.length} из ${r.assignedTasks}</span></div>
+      ${r.practicalSubmissions
+        .map((s, i) => {
+          const a = ai.get(s.task_id);
+          return `<div class="stack">
+            <div class="row"><b>Задание ${i + 1}</b>${s.labor_function_code ? `<span class="code-tag">${esc(s.labor_function_code)}</span>` : ""}${
+              s.reviewer_score !== null ? `<span class="badge ok">Оценено: ${s.reviewer_score}</span>` : '<span class="badge warn">Не оценено</span>'
+            }</div>
+            <p class="prose">${esc(s.prompt)}</p>
+            <div class="rubric"><b>Рубрика</b>${esc(s.rubric)}</div>
+            <div><div class="small muted" style="margin-bottom:6px">Ответ участника · ${fmtDateTime(s.submitted_at)}</div><div class="answer prose">${esc(s.submission_text)}</div></div>
+            ${
+              a
+                ? `<div class="ai-hint"><b>Подсказка AI: полнота ${a.fullness}%.</b> ${a.covered.length ? `Раскрыто: ${esc(a.covered.join("; "))}. ` : ""}${a.missing.length ? `Не хватает: ${esc(a.missing.join("; "))}.` : ""}<div class="tiny faint" style="margin-top:4px">Это подсказка, а не оценка — решение за вами.</div></div>`
+                : ""
+            }
+            <form class="grade" data-sub="${s.id}">
+              <div class="field"><input class="input" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="0–100" value="${s.reviewer_score ?? ""}" aria-label="Оценка за задание ${i + 1}" ${locked ? "disabled" : ""} required /></div>
+              <textarea class="input" placeholder="Комментарий участнику: что хорошо, чего не хватило" aria-label="Комментарий к заданию ${i + 1}" ${locked ? "disabled" : ""}>${esc(s.reviewer_notes || "")}</textarea>
+              ${locked ? "" : `<button class="btn" type="submit">${s.reviewer_score !== null ? "Изменить" : "Оценить"}</button>`}
+            </form>
+          </div>`;
+        })
+        .join('<hr class="divider" />')}
+    </section>`;
+  }
+
+  function aiControls(hasSummary) {
+    return `<div class="stack sm">
+      <div class="row">
+        <button class="btn sm ghost" id="ai-copy" type="button">1. Скопировать запрос</button>
+        <button class="btn sm ghost" id="ai-paste-toggle" type="button">2. Вставить ответ</button>
+        <button class="btn sm quiet" id="ai-api" type="button">${hasSummary ? "Обновить через API" : "или сформировать через API"}</button>
+      </div>
+      <p class="tiny faint" id="ai-status">Без ключа API: скопируйте обезличенный запрос, вставьте его в любой чат-ассистент, затем вставьте ответ сюда. Через API нужен ANTHROPIC_API_KEY на сервере.</p>
+      <textarea class="input mono" id="ai-prompt" readonly hidden style="font-size:12.5px"></textarea>
+      <div class="stack sm" id="ai-paste" hidden>
+        <textarea class="input mono" id="ai-text" placeholder="Вставьте ответ ассистента целиком (JSON)…" style="font-size:12.5px"></textarea>
+        <div class="row"><input class="input" id="ai-source" value="Gemini" aria-label="Каким ассистентом сделано" style="max-width:200px" /><button class="btn sm" id="ai-import" type="button">Сохранить разбор</button></div>
+      </div>
+    </div>`;
+  }
+
+  function aiSection(r) {
+    const ai = r.aiSummary;
+    const ready = r.quiz.submitted;
+    if (!ready) return "";
+    if (!ai) {
+      return `<section class="card pad-lg stack"><div><h3>AI-разбор</h3><p class="muted small" style="margin-top:6px">Помогает проверить практику по рубрике и готовит участнику разбор с планом подготовки — он увидит его после вынесения результата. Оценку и результат AI не выставляет.</p></div>${aiControls(false)}</section>`;
+    }
+    const c = ai.content;
+    const points = (list) => (list || []).map((p) => `<div class="point"><b>${esc(p.title)}</b><span>${esc(p.evidence || "")}</span></div>`).join("") || '<p class="muted small">—</p>';
+    return `<section class="card pad-lg stack">
+      <div class="row between"><h3>AI-разбор</h3><span class="tiny faint">${esc(ai.model)} · ${fmtDateTime(ai.createdAt)}</span></div>
+      ${(c.integrityFlags || []).map((f) => `<div class="alert warn"><b>Только для эксперта.</b> ${esc(f)}</div>`).join("")}
+      <p style="font-weight:500">${esc(c.overview || c.candidateProfile || "")}</p>
+      <p class="muted prose small">${esc(c.summary || "")}</p>
+      <div class="cols">
+        <div><div class="eyebrow" style="color:var(--ok)">Сильные стороны</div>${points(c.strengths)}</div>
+        <div><div class="eyebrow" style="color:var(--bad)">Пробелы</div>${points(c.gaps || c.weaknesses)}</div>
+      </div>
+      ${(c.studyPlan || []).length ? `<div><div class="eyebrow">План подготовки</div>${c.studyPlan.map((s) => `<div class="point"><b>${esc(s.topic)}</b><span>${esc(s.action || "")}</span></div>`).join("")}</div>` : ""}
+      <p class="tiny faint">Участник увидит разбор (без пометок «только для эксперта») после вынесения результата.</p>
+      <details class="fold"><summary class="small">Сформировать заново</summary><div style="margin-top:12px">${aiControls(true)}</div></details>
+    </section>`;
+  }
+
+  function theorySection(r) {
+    if (!r.quiz.submitted) return "";
+    const topics = [...r.topicBreakdown].sort((a, b) => a.correct / a.total - b.correct / b.total);
+    return `<section class="card pad-lg stack">
+      <h3>Теория</h3>
+      <div>${topics
+        .map((t) => {
+          const pct = Math.round((t.correct / t.total) * 100);
+          return `<div class="topic"><span>${esc(t.title)}</span><div class="bar thin ${pct >= 75 ? "ok" : pct < 50 ? "bad" : "warn"}"><span style="width:${pct}%"></span></div><span class="val">${t.correct}/${t.total}</span></div>`;
+        })
+        .join("")}</div>
+      <details class="fold"><summary class="small">Все вопросы попытки (${r.quiz.questions.length})</summary>
+        <div style="margin-top:10px">${r.quiz.questions
+          .map((q) => `<div class="qrow"><i class="${!q.answered ? "skip" : q.correct ? "ok" : "bad"}">${!q.answered ? "–" : q.correct ? "✓" : "×"}</i><span>${esc(q.text)}</span></div>`)
+          .join("")}</div>
+      </details>
+    </section>`;
+  }
+
+  async function renderReport(id) {
+    root.innerHTML = `<div class="skeleton" style="min-height:360px"></div>`;
+    let r;
+    try {
+      r = await api(`/api/assessments/${id}/report`);
+    } catch (err) {
+      if (guard(err)) return;
+      root.innerHTML = `${topBar("Попытка", true)}<div class="alert bad">${esc(err.message)}</div>`;
+      bindTopBar();
+      return;
+    }
+    const a = r.attempt;
+    root.innerHTML = `${topBar(esc(a.fullName), true)}
+      <div class="row" style="margin:-12px 0 24px">
+        ${attemptBadge(a)}<span class="code-tag">${esc(a.program ? a.program.code : "")}</span>
+        <span class="small muted">${esc(a.email)} · попытка №${a.id} от ${fmtDate(a.createdAt)}</span>
+      </div>
+      <div class="stack lg">${scorePanel(r)}${practicalSection(r)}${aiSection(r)}${theorySection(r)}</div>`;
+    bindTopBar();
+    const reload = () => renderReport(id);
+    const fail = (err) => !guard(err) && App.toast(err.message);
+
+    root.querySelectorAll("form.grade").forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const score = Number(form.querySelector("input").value);
+        try {
+          await api(`/api/assessments/${id}/practical-submissions/${form.dataset.sub}/score`, { body: { score, notes: form.querySelector("textarea").value.trim() } });
+          App.toast("Оценка сохранена");
+          reload();
+        } catch (err) {
+          fail(err);
+        }
+      });
+    });
+
+    const confirm = document.getElementById("confirm-final");
+    const finalize = document.getElementById("finalize");
+    if (finalize) {
+      confirm.addEventListener("change", () => (finalize.disabled = !confirm.checked));
+      finalize.addEventListener("click", async () => {
+        finalize.disabled = true;
+        try {
+          const res = await api(`/api/assessments/${id}/finalize`, { body: {} });
+          App.toast(res.result === "passed" ? `Сертификат выдан: ${res.certificateNumber}` : "Результат вынесен: не сдан");
+          reload();
+        } catch (err) {
+          fail(err);
+          finalize.disabled = false;
+        }
+      });
+    }
+
+    const revoke = document.getElementById("revoke");
+    if (revoke) {
+      revoke.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api(`/api/certificates/${encodeURIComponent(r.certificate.number)}/revoke`, { body: { reason: document.getElementById("revoke-reason").value } });
+          App.toast("Сертификат отозван");
+          reload();
+        } catch (err) {
+          fail(err);
+        }
+      });
+    }
+
+    // AI: ручной режим (копировать запрос / вставить ответ) и вызов через API.
+    const copy = document.getElementById("ai-copy");
+    if (copy) {
+      const status = document.getElementById("ai-status");
+      copy.addEventListener("click", async () => {
+        try {
+          const { prompt } = await api(`/api/assessments/${id}/ai-summary/prompt`);
+          try {
+            await navigator.clipboard.writeText(prompt);
+            status.textContent = "Запрос скопирован. Вставьте его в чат-ассистент, а ответ — в поле ниже.";
+          } catch (e) {
+            const box = document.getElementById("ai-prompt");
+            box.value = prompt;
+            box.hidden = false;
+            box.select();
+            status.textContent = "Скопируйте запрос из поля ниже вручную.";
+          }
+          document.getElementById("ai-paste").hidden = false;
+        } catch (err) {
+          fail(err);
+        }
+      });
+      document.getElementById("ai-paste-toggle").addEventListener("click", () => {
+        const p = document.getElementById("ai-paste");
+        p.hidden = !p.hidden;
+        if (!p.hidden) document.getElementById("ai-text").focus();
+      });
+      document.getElementById("ai-import").addEventListener("click", async () => {
+        try {
+          await api(`/api/assessments/${id}/ai-summary/import`, { body: { text: document.getElementById("ai-text").value, source: document.getElementById("ai-source").value } });
+          App.toast("Разбор сохранён");
+          reload();
+        } catch (err) {
+          if (!guard(err)) status.textContent = err.message;
+        }
+      });
+      document.getElementById("ai-api").addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        status.textContent = "Формируем разбор — это может занять до минуты…";
+        try {
+          await api(`/api/assessments/${id}/ai-summary`, { method: "POST" });
+          App.toast("Разбор готов");
+          reload();
+        } catch (err) {
+          if (!guard(err)) status.textContent = err.message;
+          e.target.disabled = false;
+        }
+      });
+    }
+    window.scrollTo({ top: 0 });
+  }
+
+  function route() {
+    if (!expert) return renderLogin();
+    const id = Number(new URLSearchParams(location.hash.slice(1)).get("a"));
+    if (id) renderReport(id);
+    else renderQueue();
+  }
+  window.addEventListener("hashchange", route);
+
+  (async () => {
+    await App.shell({ mode: "expert" });
+    try {
+      expert = await api("/api/auth/me");
+    } catch (e) {
+      expert = null;
+    }
+    route();
+  })();
+</script>
+</body>
+</html>

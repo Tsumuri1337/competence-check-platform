@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Кабинет — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .program-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; }
+  .program-card h2 { font-size: 24px; margin: 8px 0 6px; }
+  .next { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+  .next .lead { font-weight: 600; }
+  .topic { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 16px; align-items: center; }
+  .topic .name { font-weight: 500; }
+  .topic .meta { font-size: 13px; color: var(--ink-3); }
+  .cert-row { display: flex; flex-direction: column; gap: 6px; }
+  .cert-row .num { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  @media (max-width: 640px) {
+    .program-card { grid-template-columns: 1fr; justify-items: start; gap: 18px; }
+    .topic { grid-template-columns: 1fr; gap: 10px; }
+    .topic > .row { justify-content: space-between !important; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap" id="root">
+    <div class="stack"><div class="skeleton" style="min-height:220px"></div><div class="skeleton" style="min-height:320px"></div></div>
+  </div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, fmtDate, fmtDateTime, plural, attemptBadge } = App;
+  const root = document.getElementById("root");
+
+  function nextStep(program, attempts, certificates) {
+    const mine = attempts.filter((a) => a.program && a.program.slug === program.slug);
+    const active = mine.find((a) => !a.result);
+    const cert = certificates.find((c) => c.program.slug === program.slug && c.status === "valid");
+    const exam = `${plural(program.exam.questions, "вопрос", "вопроса", "вопросов")} за ${program.exam.timeLimitMinutes} минут и ${plural(program.exam.practicalTasks, "практическое задание", "практических задания", "практических заданий")}`;
+
+    if (cert) {
+      return `<div class="lead">Сертификат получен</div>
+        <p class="muted small">Номер <span class="mono">${esc(cert.number)}</span>, действует до ${fmtDate(cert.expiresAt)}.</p>
+        <div class="row"><a class="btn" href="/certificate?n=${encodeURIComponent(cert.number)}">Открыть сертификат</a></div>`;
+    }
+    if (active && active.stage === "review") {
+      return `<div class="lead">Экзамен сдан на проверку</div>
+        <p class="muted small">Эксперт оценивает практические задания. Результат появится здесь, как только он будет вынесен.</p>
+        <div class="row"><a class="btn ghost" href="/result?id=${active.id}">Посмотреть результат теории</a></div>`;
+    }
+    if (active) {
+      const timer = active.stage === "theory" && active.deadline ? ` Теорию нужно отправить до ${fmtDateTime(active.deadline)}.` : "";
+      return `<div class="lead">У вас незавершённый экзамен</div>
+        <p class="muted small">Этап: ${App.STAGE_LABEL[active.stage].toLowerCase()}.${timer}</p>
+        <div class="row"><a class="btn" href="/exam?id=${active.id}">Продолжить экзамен</a></div>`;
+    }
+    const lastFailed = mine.find((a) => a.result === "failed");
+    if (lastFailed) {
+      const retakeAt = new Date(new Date(lastFailed.finalizedAt).getTime() + program.retakeCooldownDays * 86400000);
+      const canRetake = retakeAt <= new Date();
+      return `<div class="lead">Прошлая попытка не сдана</div>
+        <p class="muted small">${esc(lastFailed.resultReason || "")}. ${canRetake ? "Пересдача доступна." : `Пересдача откроется ${fmtDate(retakeAt)} — используйте это время на тренировку по слабым темам.`}</p>
+        <div class="row">
+          <a class="btn" href="/practice?program=${esc(program.slug)}">Тренироваться</a>
+          <a class="btn ghost" href="/result?id=${lastFailed.id}">Разбор попытки</a>
+          ${canRetake ? `<a class="btn ghost" href="/exam?program=${esc(program.slug)}">Пересдать</a>` : ""}
+        </div>`;
+    }
+    return `<div class="lead">Экзамен: ${exam}</div>
+      <p class="muted small">Проходной балл — ${program.pass.total} из 100. Сначала потренируйтесь: экзаменационные вопросы другие, но темы те же.</p>
+      <div class="row">
+        <a class="btn" href="/practice?program=${esc(program.slug)}">Тренироваться</a>
+        <a class="btn ghost" href="/exam?program=${esc(program.slug)}">Перейти к экзамену</a>
+      </div>`;
+  }
+
+  const STATE = { new: ["plain", "Не начата"], weak: ["warn", "Повторить"], ready: ["ok", "Освоена"] };
+
+  function render(me, program, practice) {
+    const firstName = me.fullName.trim().split(/\s+/)[1] || me.fullName;
+    const ringClass = practice.readinessPercent >= 75 ? "ok" : "";
+    root.innerHTML = `
+      <div class="page-head">
+        <div class="row between">
+          <h1 style="font-size:clamp(26px,3.4vw,36px)">Здравствуйте, ${esc(firstName)}</h1>
+          <button class="btn sm quiet" id="logout" type="button">Выйти</button>
+        </div>
+        <p>${esc(me.email)}</p>
+      </div>
+
+      <div class="grid side">
+        <div class="stack lg">
+          <section class="card pad-lg">
+            <div class="program-card">
+              <div class="ring ${ringClass}" style="--v:${practice.readinessPercent}" role="img" aria-label="Готовность ${practice.readinessPercent}%">
+                <div><b>${practice.readinessPercent}%</b><span>готовность</span></div>
+              </div>
+              <div>
+                <div class="row"><span class="code-tag">${esc(program.code)}</span><span class="small faint">Уровень ${program.level} · ${esc(program.levelTitle)}</span></div>
+                <h2>${esc(program.title)}</h2>
+                <p class="muted small">Верных ответов в тренировке: ${practice.correct} из ${practice.questions}. <a href="/program?slug=${esc(program.slug)}">О программе</a></p>
+              </div>
+            </div>
+            <div class="next">${nextStep(program, me.attempts, me.certificates)}</div>
+          </section>
+
+          <section class="card pad-lg">
+            <div class="row between" style="margin-bottom:18px">
+              <div>
+                <h3>Темы программы</h3>
+                <p class="muted small">Тема считается освоенной, когда вы верно отвечаете минимум на три четверти её вопросов.</p>
+              </div>
+              <a class="btn sm ghost" href="/practice?program=${esc(program.slug)}">Все темы подряд</a>
+            </div>
+            <div class="list">
+              ${practice.topics
+                .map((t) => {
+                  const [cls, label] = STATE[t.state];
+                  const pct = t.questions ? Math.round((t.correct / t.questions) * 100) : 0;
+                  return `<div class="topic">
+                    <div><div class="name">${esc(t.title)}</div><div class="meta">${t.correct} из ${t.questions} верно · ${esc(t.category_title)}</div></div>
+                    <div class="bar thin ${cls === "ok" ? "ok" : cls === "warn" ? "warn" : ""}"><span style="width:${pct}%"></span></div>
+                    <div class="row" style="justify-content:flex-end;flex-wrap:nowrap">
+                      <span class="badge ${cls}">${label}</span>
+                      <a class="btn sm quiet" href="/practice?program=${esc(program.slug)}&topic=${esc(t.slug)}" aria-label="Тренировать тему ${esc(t.title)}">Тренировать</a>
+                    </div>
+                  </div>`;
+                })
+                .join("")}
+            </div>
+          </section>
+        </div>
+
+        <aside class="stack">
+          <section class="card">
+            <div class="card-title">Мои сертификаты</div>
+            ${
+              me.certificates.length
+                ? `<div class="list" style="margin-top:12px">${me.certificates
+                    .map(
+                      (c) => `<a class="cert-row" href="/certificate?n=${encodeURIComponent(c.number)}" style="color:inherit">
+                        <div class="row between"><span class="code-tag">${esc(c.program.code || "")}</span>${
+                          c.status === "valid" ? '<span class="badge ok">Действителен</span>' : c.status === "revoked" ? '<span class="badge bad">Отозван</span>' : '<span class="badge warn">Истёк</span>'
+                        }</div>
+                        <span class="num">${esc(c.number)}</span>
+                        <span class="tiny faint">Выдан ${fmtDate(c.issuedAt)} · до ${fmtDate(c.expiresAt)}</span>
+                      </a>`
+                    )
+                    .join("")}</div>`
+                : `<p class="muted small" style="margin-top:6px">Пока нет. Сертификат появится здесь после успешного экзамена.</p>`
+            }
+          </section>
+
+          <section class="card">
+            <div class="card-title">История попыток</div>
+            ${
+              me.attempts.length
+                ? `<div class="list" style="margin-top:12px">${me.attempts
+                    .map(
+                      (a) => `<a href="${a.result || a.stage === "review" ? `/result?id=${a.id}` : `/exam?id=${a.id}`}" style="color:inherit;display:block">
+                        <div class="row between">${attemptBadge(a)}${a.finalScore !== null && a.result ? `<b class="mono">${a.finalScore}/100</b>` : ""}</div>
+                        <div class="tiny faint" style="margin-top:6px">${esc(a.program ? a.program.code : "")} · начата ${fmtDate(a.createdAt)}</div>
+                      </a>`
+                    )
+                    .join("")}</div>`
+                : `<p class="muted small" style="margin-top:6px">Вы ещё не сдавали экзамен.</p>`
+            }
+          </section>
+        </aside>
+      </div>`;
+
+    document.getElementById("logout").addEventListener("click", async () => {
+      await api("/api/people/logout", { method: "POST" });
+      location.href = "/";
+    });
+  }
+
+  (async () => {
+    const me = await App.shell({ active: "cabinet" });
+    if (!App.requireLogin(me)) return;
+    try {
+      const { programs } = await api("/api/programs");
+      const program = programs.find((p) => p.status === "active");
+      const practice = await api(`/api/practice/${program.slug}`);
+      render(me, program, practice);
+    } catch (err) {
+      root.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  })();
+</script>
+</body>
+</html>

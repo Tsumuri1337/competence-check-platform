@@ -13,7 +13,7 @@ function parseCookies(header) {
   return out;
 }
 
-// Две независимые сессии: ревьюер и проходящий проверку (кандидат/сотрудник).
+// Две независимые сессии: эксперт и участник.
 // Разные имена кук — в одном браузере можно быть залогиненным обоими.
 const SESSION_COOKIE = "reviewer_session";
 const PERSON_SESSION_COOKIE = "person_session";

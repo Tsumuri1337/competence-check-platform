@@ -8,7 +8,7 @@ async function listStandards(req, res) {
 
 // GET /api/standards/:code
 // Полное дерево: ОТФ -> ТФ -> знания/умения. Источник истины для
-// self-assessment и для отображения структуры проверки кандидату/сотруднику.
+// справочника требований и страницы программы.
 async function getStandardByCode(req, res) {
   const { code } = req.params;
   const standardResult = await db.query(

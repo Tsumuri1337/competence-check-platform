@@ -4,7 +4,7 @@ const db = require("../db");
 // доступа" — без возможности отключения пользователем. Поэтому это
 // не middleware, которое можно случайно забыть подключить к роуту —
 // вызывающий код обязан явно вызвать logAccess() в каждом обработчике,
-// который отдаёт данные кандидата.
+// который отдаёт данные участника.
 async function logAccess(reviewerId, assessmentId, action) {
   await db.query(
     "INSERT INTO access_log (reviewer_id, assessment_id, action) VALUES ($1, $2, $3)",

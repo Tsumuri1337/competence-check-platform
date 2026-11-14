@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Периметр — сертификация по профессиональным стандартам в информационной безопасности</title>
+<meta name="description" content="Сертификаты по пяти профессиональным стандартам Минтруда в области информационной безопасности: подготовка, экзамен из теории и практики, проверка по номеру." />
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  main { padding-top: 0; }
+  .hero { padding-block: 72px 64px; }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 56px; align-items: center; }
+  .hero h1 { margin: 14px 0 18px; font-size: clamp(30px, 3.9vw, 46px); }
+  .hero .lead { font-size: 19px; color: var(--ink-2); max-width: 52ch; }
+  .hero .row { margin-top: 28px; }
+  .hero-facts { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .hero-facts div { font-size: 13.5px; color: var(--ink-3); }
+  .hero-facts b { display: block; font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+  /* Макет сертификата в первом экране. */
+  .cert-stage { position: relative; padding: 24px 0 24px 24px; }
+  .cert-stage::before {
+    content: ""; position: absolute; inset: 0 0 0 0; border-radius: 28px;
+    background:
+      radial-gradient(120% 90% at 100% 0%, var(--accent-soft), transparent 60%),
+      repeating-linear-gradient(0deg, transparent 0 31px, var(--line) 31px 32px),
+      repeating-linear-gradient(90deg, transparent 0 31px, var(--line) 31px 32px);
+    mask-image: radial-gradient(90% 90% at 60% 50%, #000 40%, transparent 100%);
+    -webkit-mask-image: radial-gradient(90% 90% at 60% 50%, #000 40%, transparent 100%);
+  }
+  .cert-mock {
+    position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+    padding: 28px; box-shadow: var(--shadow-lg); transform: rotate(-1.5deg);
+  }
+  .cert-mock .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; }
+  .cert-mock .brandline { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .cert-mock .brandline svg { width: 22px; height: 22px; color: var(--accent); }
+  .cert-mock .label { font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+  .cert-mock .name { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 4px 0 14px; }
+  .cert-mock .prog { font-size: 15px; color: var(--ink-2); margin-bottom: 24px; }
+  .cert-mock .bottom { display: flex; justify-content: space-between; gap: 16px; padding-top: 18px; border-top: 1px dashed var(--line-strong); font-size: 13px; }
+  .cert-mock .bottom b { display: block; font-size: 14px; }
+
+  section.block { padding-block: 56px; scroll-margin-top: 64px; }
+  section.block > .wrap > .head { max-width: 62ch; margin-bottom: 32px; display: flex; flex-direction: column; gap: 10px; }
+  section.block > .wrap > .head p { color: var(--ink-2); font-size: 17px; }
+  section.tint { background: var(--surface); border-block: 1px solid var(--line); }
+
+  .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; counter-reset: step; }
+  .step { padding: 22px; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 15px; margin-bottom: 6px;
+  }
+  .step p { color: var(--ink-2); font-size: 14.5px; }
+
+  .tracks { display: flex; flex-direction: column; gap: 16px; }
+  .track { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 32px; align-items: start; scroll-margin-top: 88px; }
+  .track-info { display: flex; flex-direction: column; gap: 10px; }
+  .track-info h3 { font-size: 21px; }
+  .track-info p { color: var(--ink-2); font-size: 14.5px; }
+  .track-levels { display: flex; flex-direction: column; gap: 8px; }
+  .lvl-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); color: inherit; }
+  .lvl-row:hover { border-color: var(--accent); background: var(--accent-soft); text-decoration: none; }
+  .lvl-row .name { font-weight: 500; line-height: 1.3; }
+  .lvl-row .sub { font-size: 12.5px; color: var(--ink-3); }
+
+  .trust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .trust .card { display: flex; flex-direction: column; gap: 8px; }
+  .trust p { color: var(--ink-2); font-size: 15px; }
+
+  .verify { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; }
+  .verify form { display: flex; gap: 10px; }
+  .verify .input { font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+
+  @media (max-width: 900px) {
+    .hero { padding-block: 40px; }
+    .hero-grid, .verify { grid-template-columns: 1fr; gap: 32px; }
+    .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .trust { grid-template-columns: 1fr; }
+    .track { grid-template-columns: 1fr; gap: 18px; }
+    .cert-stage { padding: 12px 0; }
+  }
+  @media (max-width: 560px) {
+    .steps { grid-template-columns: 1fr; }
+    .verify form { flex-direction: column; }
+    .lvl-row { grid-template-columns: 64px minmax(0, 1fr); }
+    .lvl-row .badge { grid-column: 2; justify-self: start; }
+    .cert-mock { transform: none; padding: 20px; }
+    .cert-mock .name { font-size: 21px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">Сертификация в информационной безопасности</span>
+        <h1>Получите сертификат по профессиональному стандарту</h1>
+        <p class="lead">Пять направлений информационной безопасности, в каждом три уровня. Программы построены на действующих профстандартах Минтруда России: подготовьтесь по открытым вопросам, сдайте экзамен из теории и практики и получите сертификат, который работодатель проверит по номеру.</p>
+        <div class="row">
+          <a class="btn lg" href="#programs">Выбрать программу</a>
+          <a class="btn lg ghost" id="cta-start" href="/login?mode=register">Начать подготовку</a>
+        </div>
+        <div class="hero-facts" id="hero-facts" aria-live="polite"></div>
+      </div>
+      <div class="cert-stage" aria-hidden="true">
+        <div class="cert-mock">
+          <div class="top">
+            <span class="brandline" id="mock-logo"></span>
+            <span class="badge ok">Действителен</span>
+          </div>
+          <div class="label">Сертификат выдан</div>
+          <div class="name">Соколова Мария Андреевна</div>
+          <div class="prog"><span class="code-tag">CNS-A</span>&nbsp; Администратор безопасности компьютерных систем и сетей · профстандарт 06.032</div>
+          <div class="bottom">
+            <div><span class="label">Номер</span><b class="mono">PRM-CNSA-7K3F9QXD</b></div>
+            <div><span class="label">Действует до</span><b>14 ноября 2029</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block tint">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Как это работает</span>
+        <h2>От требований до сертификата — четыре шага</h2>
+      </div>
+      <div class="steps">
+        <div class="step"><h3>Изучите требования</h3><p>Программа показывает, какие знания и умения проверяются, — дословно из профессионального стандарта.</p></div>
+        <div class="step"><h3>Потренируйтесь</h3><p>Открытые вопросы по темам с разбором сразу после ответа. Кабинет показывает, какие темы уже освоены.</p></div>
+        <div class="step"><h3>Сдайте экзамен</h3><p>Тест с лимитом времени и практические задания в свободной форме. Практику проверяет эксперт.</p></div>
+        <div class="step"><h3>Получите сертификат</h3><p>Именной сертификат с номером и сроком действия. Подлинность проверяется на сайте без регистрации.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="programs">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Направления и программы</span>
+        <h2>Пять профессиональных стандартов — пять направлений</h2>
+        <p>В каждом направлении три уровня: базовый, профессиональный и экспертный. Каждый уровень — отдельный экзамен и отдельный сертификат.</p>
+      </div>
+      <div class="tracks" id="tracks"><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+  </section>
+
+  <section class="block tint">
+    <div class="wrap">
+      <div class="head">
+        <span class="eyebrow">Почему результату можно верить</span>
+        <h2>Сертификат отражает знания, а не удачу</h2>
+      </div>
+      <div class="trust">
+        <div class="card flat"><h3>Основа — профстандарт</h3><p>Каждый вопрос и каждое задание привязаны к трудовой функции действующего профессионального стандарта Минтруда России. Что именно проверяется — видно заранее.</p></div>
+        <div class="card flat"><h3>Экзамен не совпадает с тренировкой</h3><p>Экзаменационные вопросы хранятся отдельно от тренировочных и не показываются при подготовке. Каждая попытка — своя случайная выборка по всем трудовым функциям программы.</p></div>
+        <div class="card flat"><h3>Практику оценивает человек</h3><p>Ответы на практические задания проверяет эксперт по рубрике. Результат экзамена выносит он же — автоматически сертификат не выдаётся.</p></div>
+        <div class="card flat"><h3>Три порога, а не один</h3><p>Нужно набрать проходной балл и при этом сдать и теорию, и практику по отдельности: сильный тест не закрывает слабую практику.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap verify">
+      <div class="stack sm">
+        <span class="eyebrow">Для работодателей</span>
+        <h2>Проверьте сертификат</h2>
+        <p class="muted">Введите номер с сертификата — покажем, кому и когда он выдан и действует ли сейчас. Регистрация не нужна.</p>
+      </div>
+      <form id="verify-form" class="card">
+        <input class="input" id="verify-input" placeholder="PRM-CNSA-XXXXXXXX" aria-label="Номер сертификата" autocomplete="off" spellcheck="false" required />
+        <button class="btn" type="submit">Проверить</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, plural } = App;
+  document.getElementById("mock-logo").innerHTML = `${App.LOGO}<span>${App.BRAND}</span>`;
+
+  document.getElementById("verify-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const n = document.getElementById("verify-input").value.trim();
+    if (n) location.href = `/certificate?n=${encodeURIComponent(n)}`;
+  });
+
+  function trackBlock(track, programs) {
+    return `
+      <article class="card pad-lg track" id="track-${esc(track.slug)}">
+        <div class="track-info">
+          <div class="row"><span class="code-tag">${esc(track.code)}</span><span class="small faint">Профстандарт ${esc(track.standardCode)}</span></div>
+          <h3>${esc(track.title)}</h3>
+          <p>${esc(track.description)}</p>
+        </div>
+        <div class="track-levels">
+          ${programs
+            .map(
+              (p) => `<a class="lvl-row" href="/program?slug=${esc(p.slug)}">
+                <span class="code-tag">${esc(p.code)}</span>
+                <span><span class="name">${esc(p.title)}</span><br /><span class="sub">${esc(p.levelTitle)} · ${plural(p.exam.questions, "вопрос", "вопроса", "вопросов")}, ${plural(p.exam.practicalTasks, "задание", "задания", "заданий")}</span></span>
+                ${p.status === "active" ? '<span class="badge ok">Экзамен открыт</span>' : '<span class="badge plain">Скоро</span>'}
+              </a>`
+            )
+            .join("")}
+        </div>
+      </article>`;
+  }
+
+  (async () => {
+    const me = await App.shell({});
+    if (me) {
+      const cta = document.getElementById("cta-start");
+      cta.href = "/cabinet";
+      cta.textContent = "Перейти в кабинет";
+    }
+    try {
+      const { tracks, programs } = await api("/api/programs");
+      // Направления с открытым экзаменом — первыми.
+      const open = (t) => programs.some((p) => p.track.slug === t.slug && p.status === "active");
+      const ordered = [...tracks].sort((a, b) => open(b) - open(a));
+      document.getElementById("tracks").innerHTML = ordered.map((t) => trackBlock(t, programs.filter((p) => p.track.slug === t.slug))).join("");
+      const active = programs.filter((p) => p.status === "active").length;
+      document.getElementById("hero-facts").innerHTML = `
+        <div><b>${tracks.length}</b>${plural(tracks.length, "направление", "направления", "направлений").split(" ")[1]} по профстандартам</div>
+        <div><b>${programs.length}</b>программ трёх уровней</div>
+        <div><b>${active}</b>${active === 1 ? "экзамен уже открыт" : "экзаменов уже открыто"}</div>`;
+    } catch (err) {
+      document.getElementById("tracks").innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  })();
+</script>
+</body>
+</html>

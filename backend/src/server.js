@@ -3,27 +3,11 @@ const express = require("express");
 const cors = require("cors");
 
 const { listStandards, getStandardByCode } = require("./routes/standards");
-const {
-  startAssessment,
-  getAssessment,
-  getQuiz,
-  submitQuizResponses,
-  getPracticalTask,
-  submitPracticalSubmission,
-  getSelfAssessmentItems,
-  submitSelfAssessment,
-} = require("./routes/assessments");
-const {
-  listAssessments,
-  getAssessmentReport,
-  scorePracticalSubmission,
-  setDecision,
-  rerunOsintForAssessment,
-  reviewCertificate,
-  createAiSummary,
-  getAiSummaryPrompt,
-  importAiSummary,
-} = require("./routes/reviewers");
+const assessments = require("./routes/assessments");
+const experts = require("./routes/experts");
+const certificates = require("./routes/certificates");
+const programs = require("./routes/programs");
+const practice = require("./routes/practice");
 const { login, logout, me, changePassword } = require("./routes/auth");
 const people = require("./routes/people");
 const requirements = require("./routes/requirements");
@@ -32,42 +16,42 @@ const { parseCookies } = require("./lib/cookies");
 const PORT = process.env.PORT || 3001;
 
 const app = express();
-// Открытый CORS для локальной разработки — страницы могут открываться с
-// другого origin и должны достучаться до API. Сузить при реальном деплое.
+// Открытый CORS для локальной разработки. Сузить при реальном деплое.
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "200kb" }));
 app.use((req, res, next) => {
   req.cookies = parseCookies(req.headers.cookie);
   next();
 });
 
-// Раздаём обе страницы напрямую из корня проекта — временное решение для
-// локального просмотра, пока нет отдельного фронтенд-проекта.
-const PROJECT_ROOT = path.join(__dirname, "..", "..");
-const PAGES = ["index.html", "test_flow.html", "reviewer_dashboard.html", "requirements.html"];
-for (const page of PAGES) app.get(`/${page}`, (req, res) => res.sendFile(path.join(PROJECT_ROOT, page)));
-app.get("/", (req, res) => res.sendFile(path.join(PROJECT_ROOT, "index.html")));
+// Страницы и статика раздаются backend'ом из папки web/ — отдельного
+// фронтенд-проекта и сборки нет, это обычные HTML/CSS/JS.
+const WEB_ROOT = path.join(__dirname, "..", "..", "web");
+app.use(express.static(WEB_ROOT, { extensions: ["html"] }));
 
+// Вход эксперта.
 app.post("/api/auth/login", login);
 app.post("/api/auth/logout", logout);
 app.get("/api/auth/me", me);
 app.post("/api/auth/change-password", changePassword);
 
-// Личный кабинет кандидата/сотрудника.
+// Учётная запись участника.
 app.post("/api/people/register", people.register);
 app.post("/api/people/login", people.login);
 app.post("/api/people/logout", people.logout);
 app.get("/api/people/me", people.me);
-app.patch("/api/people/me", people.updateProfile);
-app.post("/api/people/me/certificates", people.addCertificate);
-app.delete("/api/people/me/certificates/:certId", people.deleteCertificate);
-app.post("/api/people/me/osint", people.rerunOsint);
 
+// Программы сертификации и тренировка.
+app.get("/api/programs", programs.listPrograms);
+app.get("/api/programs/:slug", programs.getProgram);
+app.get("/api/practice/:slug", practice.overview);
+app.get("/api/practice/:slug/questions", practice.questions);
+app.post("/api/practice/answers", practice.answer);
+
+// Справочник требований профстандартов.
 app.get("/api/standards", listStandards);
 app.get("/api/standards/:code", getStandardByCode);
 app.get("/api/standards/:code/topics", requirements.getStandardTopicIndex);
-
-// Справочник требований (вкладка «Требования»).
 app.get("/api/topics", requirements.listTopics);
 app.get("/api/topics/:slug", requirements.getTopic);
 app.get("/api/labor-functions/:id", requirements.getLaborFunction);
@@ -75,23 +59,27 @@ app.get("/api/competency-items/:id", requirements.getCompetencyItem);
 app.get("/api/requirements/search", requirements.search);
 app.get("/api/certifications", requirements.listCertifications);
 
-app.post("/api/assessments", startAssessment);
-app.get("/api/assessments", listAssessments);
-app.get("/api/assessments/:id", getAssessment);
-app.get("/api/assessments/:id/quiz", getQuiz);
-app.post("/api/assessments/:id/quiz-responses", submitQuizResponses);
-app.get("/api/assessments/:id/practical-task", getPracticalTask);
-app.post("/api/assessments/:id/practical-submission", submitPracticalSubmission);
-app.get("/api/assessments/:id/self-assessment", getSelfAssessmentItems);
-app.post("/api/assessments/:id/self-assessment", submitSelfAssessment);
-app.get("/api/assessments/:id/report", getAssessmentReport);
-app.post("/api/assessments/:assessmentId/practical-submissions/:submissionId/score", scorePracticalSubmission);
-app.post("/api/assessments/:id/decision", setDecision);
-app.post("/api/assessments/:id/osint", rerunOsintForAssessment);
-app.post("/api/assessments/:id/certificates/:certId/review", reviewCertificate);
-app.post("/api/assessments/:id/ai-summary", createAiSummary);
-app.get("/api/assessments/:id/ai-summary/prompt", getAiSummaryPrompt);
-app.post("/api/assessments/:id/ai-summary/import", importAiSummary);
+// Попытка экзамена — участник.
+app.post("/api/assessments", assessments.startAssessment);
+app.get("/api/assessments/:id", assessments.getAssessment);
+app.get("/api/assessments/:id/quiz", assessments.getQuiz);
+app.post("/api/assessments/:id/quiz-responses", assessments.submitQuizResponses);
+app.get("/api/assessments/:id/practical-task", assessments.getPracticalTask);
+app.post("/api/assessments/:id/practical-submission", assessments.submitPracticalSubmission);
+app.get("/api/assessments/:id/result", assessments.getResult);
+
+// Попытка экзамена — эксперт.
+app.get("/api/assessments", experts.listAssessments);
+app.get("/api/assessments/:id/report", experts.getAssessmentReport);
+app.post("/api/assessments/:assessmentId/practical-submissions/:submissionId/score", experts.scorePracticalSubmission);
+app.post("/api/assessments/:id/finalize", experts.finalizeAttempt);
+app.post("/api/assessments/:id/ai-summary", experts.createAiSummary);
+app.get("/api/assessments/:id/ai-summary/prompt", experts.getAiSummaryPrompt);
+app.post("/api/assessments/:id/ai-summary/import", experts.importAiSummary);
+
+// Сертификаты: публичная проверка по номеру и отзыв экспертом.
+app.get("/api/certificates/:number", certificates.verifyCertificate);
+app.post("/api/certificates/:number/revoke", certificates.revokeCertificate);
 
 app.use((req, res) => {
   res.status(404).json({ error: "Маршрут не найден" });
@@ -106,12 +94,11 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: "Внутренняя ошибка сервера", detail: err.message });
 });
 
-// require.main===module гард — при `node src/server.js` слушаем порт как
-// раньше; при require() из тестов (см. backend/test/) отдаём только app и
-// сами поднимаем сервер на случайном порту.
+// При `node src/server.js` слушаем порт; при require() из тестов отдаём
+// только app — тесты сами поднимают сервер на случайном порту.
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`Competence-check backend listening on http://localhost:${PORT}`);
+    console.log(`Certification platform backend listening on http://localhost:${PORT}`);
   });
 }
 

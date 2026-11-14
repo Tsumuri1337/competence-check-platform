@@ -1,8 +1,10 @@
--- Схема БД: платформа проверки компетенций на основе профстандартов Минтруда.
--- Заменяет прежнюю схему HR background-check PoC целиком.
+-- Схема БД: платформа сертификации специалистов по ИБ на основе
+-- профстандартов Минтруда. Файл идемпотентен: применяется и к пустой базе,
+-- и поверх прежних версий (см. раздел «Переход с прежней схемы» в конце).
 
--- Справочные данные, транскрибированные из официальных профстандартов
--- (см. backend/src/content/*.json — источник для seed.js).
+-- ===== Справочник профстандартов =====
+-- Транскрибирован из официальных текстов (backend/src/content/*.json —
+-- источник для seed.js).
 
 CREATE TABLE IF NOT EXISTS standards (
   id SERIAL PRIMARY KEY,
@@ -36,8 +38,8 @@ CREATE TABLE IF NOT EXISTS competency_items (
   text TEXT NOT NULL
 );
 
--- Авторский тестовый контент (не из профстандарта напрямую — вопросы и
--- задания составлены нами на основе транскрибированных знаний/умений).
+-- ===== Банк вопросов и заданий =====
+-- Авторский контент, составленный по знаниям/умениям стандарта.
 
 CREATE TABLE IF NOT EXISTS quiz_questions (
   id SERIAL PRIMARY KEY,
@@ -48,6 +50,12 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
   correct_index INTEGER NOT NULL
 );
 
+-- Банк делится на два непересекающихся пула: 'practice' — открытые вопросы
+-- для подготовки (участник сразу видит верный ответ), 'exam' — только для
+-- экзамена. Так тренировка не раскрывает экзаменационные вопросы.
+-- Разбиение делает seed.js (каждый третий вопрос трудовой функции).
+ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS pool TEXT NOT NULL DEFAULT 'exam' CHECK (pool IN ('exam', 'practice'));
+
 CREATE TABLE IF NOT EXISTS practical_tasks (
   id SERIAL PRIMARY KEY,
   standard_id INTEGER NOT NULL REFERENCES standards(id) ON DELETE CASCADE,
@@ -56,42 +64,54 @@ CREATE TABLE IF NOT EXISTS practical_tasks (
   rubric TEXT NOT NULL
 );
 
--- Люди и организации.
-
-CREATE TABLE IF NOT EXISTS organizations (
-  id SERIAL PRIMARY KEY,
-  name TEXT NOT NULL
-);
+-- ===== Участники и эксперты =====
+-- Участник (people) — тот, кто готовится и сдаёт экзамен. ФИО и email
+-- хранятся зашифрованными (AES-256-GCM, см. src/lib/pii.js); шифртекст со
+-- случайным IV не годится для поиска и UNIQUE, поэтому уникальность и
+-- поиск по email идут через детерминированный HMAC-хэш email_hash.
 
 CREATE TABLE IF NOT EXISTS people (
   id SERIAL PRIMARY KEY,
   full_name TEXT NOT NULL,
-  email TEXT NOT NULL,
-  context TEXT NOT NULL CHECK (context IN ('employee', 'candidate')),
-  organization_id INTEGER REFERENCES organizations(id)
+  email TEXT NOT NULL
 );
-
--- full_name и email хранятся зашифрованными (AES-256-GCM, см. src/lib/pii.js).
--- Шифртекст со случайным IV не годится для поиска и UNIQUE, поэтому
--- уникальность и поиск по email идут через детерминированный HMAC-хэш.
 ALTER TABLE people ADD COLUMN IF NOT EXISTS email_hash TEXT;
 ALTER TABLE people DROP CONSTRAINT IF EXISTS people_email_key;
 CREATE UNIQUE INDEX IF NOT EXISTS people_email_hash_key ON people(email_hash);
+ALTER TABLE people ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+-- Согласие на обработку ПДн и на публичную проверку сертификата по номеру.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
 
+CREATE TABLE IF NOT EXISTS person_sessions (
+  id SERIAL PRIMARY KEY,
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,   -- sha256 токена из httpOnly-куки; сам токен на сервере не хранится
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+-- Эксперт (таблица reviewers — историческое имя) проверяет практические
+-- задания и выносит результат экзамена. Пароль — scrypt-хэш ("соль:хэш").
 CREATE TABLE IF NOT EXISTS reviewers (
   id SERIAL PRIMARY KEY,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL DEFAULT 'reviewer'
+  role TEXT NOT NULL DEFAULT 'expert'
 );
-
--- Пароль хранится как scrypt-хэш ("соль:хэш" в hex, см. src/lib/auth.js) —
--- заменяет прежнюю PoC-заглушку через заголовок X-Reviewer-Email.
 ALTER TABLE reviewers ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
--- Неудачные попытки входа — для блокировки перебора пароля (см. routes/auth.js).
--- key: 'email:<нормализованный email>' или 'ip:<адрес>'; храним в БД, а не в
--- памяти процесса, чтобы лимит переживал перезапуск и работал на нескольких инстансах.
+CREATE TABLE IF NOT EXISTS reviewer_sessions (
+  id SERIAL PRIMARY KEY,
+  reviewer_id INTEGER NOT NULL REFERENCES reviewers(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+-- Неудачные попытки входа — для блокировки перебора пароля. key:
+-- 'email:<email>' (эксперт), 'person-email:<email>' (участник) или
+-- 'ip:<адрес>'; в БД, а не в памяти, чтобы лимит переживал перезапуск.
 CREATE TABLE IF NOT EXISTS login_attempts (
   id SERIAL PRIMARY KEY,
   key TEXT NOT NULL,
@@ -99,39 +119,40 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 CREATE INDEX IF NOT EXISTS login_attempts_key_at ON login_attempts(key, at);
 
-CREATE TABLE IF NOT EXISTS reviewer_sessions (
-  id SERIAL PRIMARY KEY,
-  reviewer_id INTEGER NOT NULL REFERENCES reviewers(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,   -- sha256 токена из httpOnly-куки; сам токен на сервере не хранится
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  expires_at TIMESTAMPTZ NOT NULL
-);
-
--- Прохождение проверки: анкета -> квиз -> практическое задание -> самооценка.
+-- ===== Попытка экзамена =====
+-- assessments — одна попытка сдачи программы сертификации: теория (тест с
+-- лимитом времени) -> практические задания -> проверка экспертом -> результат.
 
 CREATE TABLE IF NOT EXISTS assessments (
   id SERIAL PRIMARY KEY,
   person_id INTEGER NOT NULL REFERENCES people(id),
   standard_id INTEGER NOT NULL REFERENCES standards(id),
-  context TEXT NOT NULL CHECK (context IN ('employee', 'candidate')),
   status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS program_slug TEXT;   -- content/programs.json
 
--- Решение по кандидату (найм/отказ) — задел только для context='candidate';
--- для сотрудников пока не используется (см. backend/README.md).
-ALTER TABLE assessments ADD COLUMN IF NOT EXISTS decision TEXT CHECK (decision IN ('accepted', 'rejected', 'pending'));
-
--- Случайная выборка вопросов теста и практических заданий для этой
--- конкретной проверки — выбирается один раз (при первом запросе) и
--- сохраняется здесь, чтобы обновление страницы или восстановление
--- прогресса показывало тот же набор в том же порядке, а не новую выборку.
+-- Случайная выборка вопросов и заданий этой попытки — делается один раз и
+-- сохраняется, чтобы обновление страницы показывало тот же набор.
 -- quiz_assignment: [{ "questionId": 1, "optionOrder": [2,0,3,1] }, ...] —
--- optionOrder переставляет варианты ответа для показа; переводится обратно
--- в исходный индекс при сохранении ответа (см. routes/assessments.js).
--- task_assignment: [taskId, taskId] — просто порядок показа.
+-- optionOrder переставляет варианты для показа; при сохранении ответа
+-- индекс переводится обратно (см. routes/assessments.js).
+-- task_assignment: [taskId, taskId].
 ALTER TABLE assessments ADD COLUMN IF NOT EXISTS quiz_assignment JSONB;
 ALTER TABLE assessments ADD COLUMN IF NOT EXISTS task_assignment JSONB;
+-- quiz_started_at — старт таймера теории; quiz_submitted_at запрещает
+-- повторную отправку ответов.
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS quiz_started_at TIMESTAMPTZ;
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS quiz_submitted_at TIMESTAMPTZ;
+-- Итог попытки. result выносится один раз (lib/attempts.js): автоматически,
+-- если теория не сдана или время вышло, либо экспертом после проверки
+-- практики. final_score — итоговый балл 0–100 на момент вынесения.
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS result TEXT CHECK (result IN ('passed', 'failed'));
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS result_reason TEXT;
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS final_score INTEGER;
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS finalized_at TIMESTAMPTZ;
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS finalized_by INTEGER REFERENCES reviewers(id);
+CREATE INDEX IF NOT EXISTS assessments_person ON assessments(person_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS quiz_responses (
   id SERIAL PRIMARY KEY,
@@ -141,6 +162,9 @@ CREATE TABLE IF NOT EXISTS quiz_responses (
   is_correct BOOLEAN NOT NULL,
   UNIQUE (assessment_id, question_id)
 );
+-- Время ответа на вопрос (мс, со стороны клиента, ограничивается сервером) —
+-- для признака «мгновенное угадывание» (src/lib/scoring.js).
+ALTER TABLE quiz_responses ADD COLUMN IF NOT EXISTS time_ms INTEGER;
 
 CREATE TABLE IF NOT EXISTS practical_submissions (
   id SERIAL PRIMARY KEY,
@@ -155,89 +179,46 @@ CREATE TABLE IF NOT EXISTS practical_submissions (
   UNIQUE (assessment_id, task_id)
 );
 
-CREATE TABLE IF NOT EXISTS self_assessment_ratings (
-  id SERIAL PRIMARY KEY,
-  assessment_id INTEGER NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
-  competency_item_id INTEGER NOT NULL REFERENCES competency_items(id),
-  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
-  UNIQUE (assessment_id, competency_item_id)
-);
-
+-- Журнал действий эксперта с попытками (просмотр отчёта, оценка, результат).
 CREATE TABLE IF NOT EXISTS access_log (
   id SERIAL PRIMARY KEY,
   reviewer_id INTEGER NOT NULL REFERENCES reviewers(id),
   assessment_id INTEGER NOT NULL REFERENCES assessments(id),
-  action TEXT NOT NULL,   -- 'view_report' | 'score_submission'
+  action TEXT NOT NULL,
   at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ===== Учётные записи проходящих проверку (кандидаты / сотрудники) =====
--- Раньше кандидат не авторизовался и указывал ФИО/email при каждом старте.
--- Теперь он регистрируется (ФИО, email, телефон, пароль) и проходит проверки
--- из личного кабинета. Телефон и OSINT-никнейм — ПДн, хранятся зашифрованными,
--- как ФИО и email (см. src/lib/pii.js).
-ALTER TABLE people ADD COLUMN IF NOT EXISTS phone TEXT;
-ALTER TABLE people ADD COLUMN IF NOT EXISTS osint_username TEXT;
-ALTER TABLE people ADD COLUMN IF NOT EXISTS password_hash TEXT;
-ALTER TABLE people ADD COLUMN IF NOT EXISTS osint_consent_at TIMESTAMPTZ;
-ALTER TABLE people ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+-- ===== Выданные сертификаты =====
+-- Сертификат выдаётся за успешную попытку. number — публичный номер, по
+-- которому любой может проверить подлинность (routes/certificates.js);
+-- holder_name — ФИО на момент выдачи, зашифровано как прочие ПДн.
+CREATE TABLE IF NOT EXISTS issued_certificates (
+  id SERIAL PRIMARY KEY,
+  number TEXT NOT NULL UNIQUE,
+  assessment_id INTEGER NOT NULL UNIQUE REFERENCES assessments(id),
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  program_slug TEXT NOT NULL,
+  holder_name TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  revoked_reason TEXT,
+  revoked_by INTEGER REFERENCES reviewers(id)
+);
+CREATE INDEX IF NOT EXISTS issued_certificates_person ON issued_certificates(person_id);
 
-CREATE TABLE IF NOT EXISTS person_sessions (
+-- ===== Тренировка =====
+-- Ответы участника на вопросы тренировочного пула — по ним считается
+-- готовность по темам в личном кабинете.
+CREATE TABLE IF NOT EXISTS practice_answers (
   id SERIAL PRIMARY KEY,
   person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,   -- sha256 токена из httpOnly-куки, как у reviewer_sessions
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  expires_at TIMESTAMPTZ NOT NULL
+  question_id INTEGER NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+  is_correct BOOLEAN NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- ===== Сертификаты и OSINT =====
--- source='candidate' — кандидат сам указал сертификат (вендор + номер/ссылка);
--- source='credly'    — бейдж найден OSINT-поиском в публичном профиле Credly.
--- status:
---   claimed        — заявлен, ещё не проверялся
---   verified       — подтверждён (email получателя бейджа совпал / ревьюер подтвердил)
---   probable       — совпало имя получателя, но не email — вероятно, но не точно
---   owner_mismatch — сертификат существует, но выдан не этому человеку (по данным источника)
---   not_found      — по ссылке/номеру ничего не найдено
---   needs_manual   — у вендора нет открытого API, ревьюер проверяет по ссылке вручную
---   rejected       — ревьюер отклонил
-CREATE TABLE IF NOT EXISTS certificates (
-  id SERIAL PRIMARY KEY,
-  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
-  source TEXT NOT NULL CHECK (source IN ('candidate', 'credly')),
-  catalog_id TEXT,                     -- id из content/certifications.json, если распознан
-  vendor TEXT NOT NULL,
-  name TEXT NOT NULL,
-  credential_id TEXT,
-  url TEXT,
-  external_id TEXT,                    -- id бейджа в Credly
-  issued_on DATE,
-  expires_on DATE,
-  status TEXT NOT NULL DEFAULT 'claimed'
-    CHECK (status IN ('claimed', 'verified', 'probable', 'owner_mismatch', 'not_found', 'needs_manual', 'rejected')),
-  status_detail TEXT,
-  reviewed_by INTEGER REFERENCES reviewers(id),
-  checked_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS certificates_person_external ON certificates(person_id, external_id) WHERE external_id IS NOT NULL;
-
--- Один запуск OSINT-поиска по человеку: Sherlock по никнеймам + Credly.
-CREATE TABLE IF NOT EXISTS osint_runs (
-  id SERIAL PRIMARY KEY,
-  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
-  trigger TEXT NOT NULL,               -- 'registration' | 'profile_update' | 'candidate' | 'reviewer'
-  requested_by INTEGER REFERENCES reviewers(id),
-  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed')),
-  usernames JSONB,                     -- какие никнеймы проверялись
-  sherlock_available BOOLEAN,
-  profiles JSONB,                      -- [{ username, site, url }] — найденные Sherlock'ом профили
-  credly JSONB,                        -- [{ slug, found, badgeCount, kept }] — что нашлось в Credly
-  error TEXT,
-  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  finished_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS osint_runs_person ON osint_runs(person_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS practice_answers_person ON practice_answers(person_id, question_id, at DESC);
 
 -- ===== Тематический индекс требований =====
 -- Темы (VPN, ЛВС, криптография, ...) поверх пунктов знаний/умений всех
@@ -267,17 +248,9 @@ CREATE TABLE IF NOT EXISTS quiz_question_topics (
   PRIMARY KEY (quiz_question_id, topic_id)
 );
 
--- ===== Итоговая оценка и AI-резюме =====
--- Время ответа на каждый вопрос (мс, со стороны клиента, ограничивается
--- сервером) и моменты начала/отправки теста — для компонента «темп»
--- итоговой оценки (src/lib/scoring.js). quiz_submitted_at также запрещает
--- повторную отправку ответов после того, как кандидат увидел свой результат.
-ALTER TABLE quiz_responses ADD COLUMN IF NOT EXISTS time_ms INTEGER;
-ALTER TABLE assessments ADD COLUMN IF NOT EXISTS quiz_started_at TIMESTAMPTZ;
-ALTER TABLE assessments ADD COLUMN IF NOT EXISTS quiz_submitted_at TIMESTAMPTZ;
-
--- AI-резюме кандидата (src/lib/aiSummary.js): структурированный ответ модели
--- хранится целиком; каждое формирование — новая строка (история сохраняется).
+-- ===== AI-разбор попытки =====
+-- Структурированный ответ модели (src/lib/aiSummary.js) хранится целиком;
+-- каждое формирование — новая строка (история сохраняется).
 CREATE TABLE IF NOT EXISTS ai_summaries (
   id SERIAL PRIMARY KEY,
   assessment_id INTEGER NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
@@ -287,6 +260,23 @@ CREATE TABLE IF NOT EXISTS ai_summaries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ai_summaries_assessment ON ai_summaries(assessment_id, created_at DESC);
--- Проверки, отправившие тест до появления quiz_submitted_at, считаем отправленными.
-UPDATE assessments a SET quiz_submitted_at = a.created_at
-WHERE a.quiz_submitted_at IS NULL AND EXISTS (SELECT 1 FROM quiz_responses r WHERE r.assessment_id = a.id);
+
+-- ===== Переход с прежней схемы =====
+-- Платформа раньше была инструментом проверки кандидатов и сотрудников для
+-- HR: с разделением «кандидат/сотрудник», решением о найме, OSINT-поиском
+-- по человеку и учётом сторонних сертификатов. Всё это убрано.
+DROP TABLE IF EXISTS osint_runs;
+DROP TABLE IF EXISTS certificates;             -- заявленные сторонние сертификаты (не issued_certificates)
+DROP TABLE IF EXISTS self_assessment_ratings;  -- самооценку заменила тренировка по темам
+ALTER TABLE people DROP COLUMN IF EXISTS context;
+ALTER TABLE people DROP COLUMN IF EXISTS organization_id;
+ALTER TABLE people DROP COLUMN IF EXISTS phone;
+ALTER TABLE people DROP COLUMN IF EXISTS osint_username;
+ALTER TABLE people DROP COLUMN IF EXISTS osint_consent_at;
+DROP TABLE IF EXISTS organizations;
+ALTER TABLE assessments DROP COLUMN IF EXISTS context;
+ALTER TABLE assessments DROP COLUMN IF EXISTS decision;
+-- Прежние проверки шли по всему профстандарту без программы и порогов —
+-- как попытки экзамена они не имеют смысла и удаляются.
+DELETE FROM access_log WHERE assessment_id IN (SELECT id FROM assessments WHERE program_slug IS NULL);
+DELETE FROM assessments WHERE program_slug IS NULL;

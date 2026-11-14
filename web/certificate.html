@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Проверка сертификата — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .lookup { max-width: 520px; margin: 32px auto 0; text-align: center; }
+  .lookup form { display: flex; gap: 10px; margin-top: 20px; }
+  .lookup .input { font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+
+  .status { display: flex; gap: 16px; align-items: center; padding: 18px 22px; border-radius: var(--radius); }
+  .status .dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; font-size: 22px; font-weight: 700; }
+  .status.valid { background: var(--ok-soft); } .status.valid .dot { background: var(--ok); }
+  .status.revoked, .status.missing { background: var(--bad-soft); } .status.revoked .dot, .status.missing .dot { background: var(--bad); }
+  .status.expired { background: var(--warn-soft); } .status.expired .dot { background: var(--warn); }
+  .status b { display: block; font-size: 18px; }
+  .status span { font-size: 14.5px; color: var(--ink-2); }
+
+  /* Сам документ — всегда «бумажный», независимо от темы: его печатают. */
+  .doc {
+    --ink: #0d1424; --ink-2: #47526a; --ink-3: #8089a0; --line: #dfe4ee; --accent: #2b50e8; --accent-soft: #e8edff;
+    position: relative; background: #fff; color: var(--ink); border-radius: 20px; padding: 56px 64px;
+    box-shadow: var(--shadow-lg); overflow: hidden; border: 1px solid var(--line);
+  }
+  .doc::before { content: ""; position: absolute; inset: 14px; border: 1.5px solid var(--line); border-radius: 12px; pointer-events: none; }
+  .doc::after {
+    content: ""; position: absolute; right: -120px; top: -120px; width: 380px; height: 380px; border-radius: 80px;
+    border: 44px solid var(--accent-soft); transform: rotate(18deg); pointer-events: none;
+  }
+  .doc > * { position: relative; z-index: 1; }
+  .doc .brand { font-size: 20px; }
+  .doc .kicker { margin-top: 44px; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+  .doc .holder { font-size: clamp(30px, 5vw, 46px); font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; margin: 10px 0 20px; }
+  .doc .statement { font-size: 17px; color: var(--ink-2); max-width: 56ch; }
+  .doc .program { margin-top: 22px; display: flex; flex-direction: column; gap: 8px; }
+  .doc .program b { font-size: 23px; letter-spacing: -0.015em; line-height: 1.25; }
+  .doc .meta { margin-top: 44px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 20px; }
+  .doc .meta span { display: block; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
+  .doc .meta b { font-size: 15px; }
+  .doc .verify-line { margin-top: 26px; font-size: 13px; color: var(--ink-3); }
+  .doc.void .holder, .doc.void .program b { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: #d0302a; }
+
+  @media (max-width: 720px) {
+    .doc { padding: 36px 28px; }
+    .doc .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lookup form { flex-direction: column; }
+  }
+  @media print {
+    .nav, .footer, .no-print { display: none !important; }
+    body { background: #fff; }
+    main { padding: 0; }
+    .doc { box-shadow: none; border-radius: 0; border: 0; }
+    @page { size: A4 landscape; margin: 12mm; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap" id="root" style="max-width:920px"></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, param, fmtDate } = App;
+  const root = document.getElementById("root");
+  const number = (param("n") || "").trim();
+
+  function lookupForm(message) {
+    return `
+      <div class="lookup">
+        <span class="eyebrow">Проверка подлинности</span>
+        <h1 style="font-size:clamp(28px,4vw,40px);margin-top:10px">Проверьте сертификат по номеру</h1>
+        <p class="muted" style="margin-top:12px">Номер напечатан на сертификате и выглядит как <span class="mono">PRM-CNSA-7K3F9QXD</span>. Регистрация не нужна.</p>
+        <form id="lookup">
+          <input class="input" id="num" value="${esc(number)}" placeholder="PRM-CNSA-XXXXXXXX" aria-label="Номер сертификата" autocomplete="off" spellcheck="false" required />
+          <button class="btn" type="submit">Проверить</button>
+        </form>
+        ${message || ""}
+      </div>`;
+  }
+  function bindLookup() {
+    document.getElementById("lookup").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const n = document.getElementById("num").value.trim();
+      if (n) location.href = `/certificate?n=${encodeURIComponent(n)}`;
+    });
+  }
+
+  const STATUS = {
+    valid: (c) => ["✓", "Сертификат действителен", `Выдан ${fmtDate(c.issuedAt)}, действует до ${fmtDate(c.expiresAt)}.`],
+    expired: (c) => ["!", "Срок действия истёк", `Сертификат был выдан ${fmtDate(c.issuedAt)} и действовал до ${fmtDate(c.expiresAt)}.`],
+    revoked: (c) => ["×", "Сертификат отозван", `Отозван ${fmtDate(c.revokedAt)}${c.revokedReason ? `. Причина: ${c.revokedReason}` : ""}.`],
+  };
+
+  function render(c) {
+    const [mark, title, text] = STATUS[c.status](c);
+    const p = c.program;
+    document.title = `Сертификат ${c.number} — ${App.BRAND}`;
+    root.innerHTML = `
+      <div class="stack lg">
+        <div class="status ${c.status} no-print" role="status">
+          <span class="dot" aria-hidden="true">${mark}</span>
+          <div><b>${title}</b><span>${esc(text)} Данные получены из реестра ${esc(c.issuer)}.</span></div>
+        </div>
+
+        <article class="doc ${c.status === "revoked" ? "void" : ""}">
+          <div class="brand">${App.LOGO}<span>${esc(c.issuer)}</span></div>
+          <div class="kicker">Сертификат</div>
+          <div class="holder">${esc(c.holderName)}</div>
+          <p class="statement">успешно сдал(а) квалификационный экзамен — теоретическую и практическую части — и подтвердил(а) квалификацию по программе</p>
+          <div class="program">
+            <div class="row"><span class="code-tag">${esc(p.code)}</span><span class="small" style="color:var(--ink-2)">${esc(p.track ? p.track.title : "")} · ${esc(p.levelTitle)}</span></div>
+            <b>${esc(p.title)}</b>
+            <span class="small" style="color:var(--ink-3)">Программа построена на профессиональном стандарте ${esc(p.standardCode)} Минтруда России, обобщённые трудовые функции ${esc((p.generalizedFunctions || []).join(", "))}.</span>
+          </div>
+          <div class="meta">
+            <div><span>Номер</span><b class="mono">${esc(c.number)}</b></div>
+            <div><span>Дата выдачи</span><b>${fmtDate(c.issuedAt)}</b></div>
+            <div><span>Действует до</span><b>${fmtDate(c.expiresAt)}</b></div>
+            <div><span>Итоговый балл</span><b>${c.score} из 100</b></div>
+          </div>
+          <div class="verify-line">Подлинность проверяется по номеру: <span class="mono">${esc(location.origin)}/certificate?n=${esc(c.number)}</span></div>
+        </article>
+
+        <div class="row no-print">
+          <button class="btn" id="print" type="button">Распечатать или сохранить в PDF</button>
+          <button class="btn ghost" id="copy" type="button">Скопировать ссылку для проверки</button>
+          <a class="btn quiet" href="/certificate">Проверить другой</a>
+        </div>
+      </div>`;
+    document.getElementById("print").addEventListener("click", () => window.print());
+    document.getElementById("copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        App.toast("Ссылка скопирована");
+      } catch (e) {
+        App.toast("Не удалось скопировать — возьмите адрес из строки браузера");
+      }
+    });
+  }
+
+  (async () => {
+    await App.shell({ active: "certificate" });
+    if (!number) {
+      root.innerHTML = lookupForm();
+      bindLookup();
+      return;
+    }
+    root.innerHTML = `<div class="skeleton" style="min-height:420px"></div>`;
+    try {
+      render(await api(`/api/certificates/${encodeURIComponent(number)}`));
+    } catch (err) {
+      const text =
+        err.status === 404
+          ? `<div class="status missing" style="margin-top:24px;text-align:left"><span class="dot" aria-hidden="true">×</span><div><b>Сертификат не найден</b><span>В реестре нет сертификата с номером <span class="mono">${esc(err.data.number || number)}</span>. Проверьте, что номер введён полностью.</span></div></div>`
+          : `<div class="alert bad" style="margin-top:24px">${esc(err.message)}</div>`;
+      root.innerHTML = lookupForm(text);
+      bindLookup();
+    }
+  })();
+</script>
+</body>
+</html>

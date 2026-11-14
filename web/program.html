@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Программа сертификации — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .head-card h1 { font-size: clamp(28px, 4vw, 42px); margin: 12px 0; }
+  .head-card .lead { font-size: 18px; color: var(--ink-2); max-width: 62ch; }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .fact { padding: 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .fact b { display: block; font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .fact span { font-size: 13.5px; color: var(--ink-2); }
+  .gf { display: flex; flex-direction: column; gap: 10px; }
+  .gf-title { font-weight: 600; }
+  .lf { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); color: inherit; }
+  .lf:hover { border-color: var(--accent); text-decoration: none; background: var(--accent-soft); }
+  .lf .n { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+  .score-split { display: flex; height: 14px; border-radius: 999px; overflow: hidden; }
+  .score-split span:first-child { background: var(--accent); }
+  .score-split span:last-child { background: var(--ok); }
+  .legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
+  @media (max-width: 900px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .lf { grid-template-columns: 1fr; gap: 4px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap" id="root"><div class="skeleton" style="min-height:420px"></div></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, param, plural } = App;
+  const root = document.getElementById("root");
+
+  function render(p, me) {
+    document.title = `${p.code} — ${p.title} — ${App.BRAND}`;
+    const active = p.status === "active";
+    const items = p.generalizedFunctionsDetail.flatMap((g) => g.laborFunctions).reduce((n, lf) => n + lf.knowledge + lf.skills, 0);
+    root.innerHTML = `
+      <div class="stack lg">
+        <section class="head-card">
+          <div class="row"><span class="code-tag">${esc(p.code)}</span><span class="small muted">${esc(p.track.title)} · уровень ${p.level}, ${esc(p.levelTitle.toLowerCase())}</span>${
+            active ? '<span class="badge ok">Экзамен открыт</span>' : '<span class="badge plain">Скоро</span>'
+          }</div>
+          <h1>${esc(p.title)}</h1>
+          <p class="lead">${esc(p.summary)}</p>
+          <p class="muted small" style="margin-top:10px">Для кого: ${esc(p.audience)}</p>
+          ${
+            active
+              ? `<div class="row" style="margin-top:24px">
+                  <a class="btn lg" href="${me ? `/practice?program=${esc(p.slug)}` : `/login?mode=register&next=${encodeURIComponent(`/practice?program=${p.slug}`)}`}">Начать подготовку</a>
+                  <a class="btn lg ghost" href="${me ? `/exam?program=${esc(p.slug)}` : `/login?next=${encodeURIComponent(`/exam?program=${p.slug}`)}`}">Перейти к экзамену</a>
+                </div>`
+              : ""
+          }
+        </section>
+
+        <section class="facts">
+          <div class="fact"><b>${p.exam.questions}</b><span>вопросов в теории, ${p.exam.timeLimitMinutes} минут</span></div>
+          <div class="fact"><b>${p.exam.practicalTasks}</b><span>практических задания, проверяет эксперт</span></div>
+          <div class="fact"><b>${p.pass.total}</b><span>проходной балл из 100</span></div>
+          <div class="fact"><b>${plural(p.validityYears, "год", "года", "лет")}</b><span>действует сертификат</span></div>
+        </section>
+
+        <div class="grid side">
+          <section class="card pad-lg stack lg">
+            <div>
+              <h2>Что проверяется</h2>
+              <p class="muted" style="margin-top:8px">Программа охватывает ${plural(p.generalizedFunctionsDetail.flatMap((g) => g.laborFunctions).length, "трудовую функцию", "трудовые функции", "трудовых функций")} профессионального стандарта ${esc(p.standardCode)} — всего ${plural(items, "знание и умение", "знания и умения", "знаний и умений")}. Нажмите на функцию, чтобы увидеть полный список.</p>
+            </div>
+            ${p.generalizedFunctionsDetail
+              .map(
+                (g) => `<div class="gf">
+                  <div class="gf-title">${esc(g.code)}. ${esc(g.title)} <span class="small faint">· уровень квалификации ${g.qualificationLevel}</span></div>
+                  ${g.laborFunctions
+                    .map(
+                      (lf) => `<a class="lf" href="/requirements#lf=${lf.id}">
+                        <span class="code-tag">${esc(lf.code)}</span><span>${esc(lf.title)}</span>
+                        <span class="n">${lf.knowledge} зн. · ${lf.skills} ум.</span>
+                      </a>`
+                    )
+                    .join("")}
+                </div>`
+              )
+              .join("")}
+            <div>
+              <h3 style="margin-bottom:12px">Темы</h3>
+              <div class="chips">${p.topics.map((t) => `<a class="chip" href="/requirements#topic=${esc(t.slug)}&standard=${esc(p.standardCode)}">${esc(t.title)}<span class="n">${t.items}</span></a>`).join("")}</div>
+            </div>
+          </section>
+
+          <aside class="stack">
+            <section class="card stack">
+              <div class="card-title">Как считается балл</div>
+              <div class="score-split" aria-hidden="true"><span style="width:60%"></span><span style="width:40%"></span></div>
+              <div class="legend"><span><i style="background:var(--accent)"></i>Теория — 60</span><span><i style="background:var(--ok)"></i>Практика — 40</span></div>
+              <p class="small muted">В теории сложные вопросы весят больше лёгких. Практику оценивает эксперт по рубрике задания, от 0 до 100.</p>
+              <hr class="divider" />
+              <div class="card-title">Чтобы сдать, нужно</div>
+              <dl class="kv">
+                <dt>Итоговый балл</dt><dd>не ниже ${p.pass.total}</dd>
+                <dt>Теория</dt><dd>не ниже ${p.pass.theoryPercent}%</dd>
+                <dt>Практика</dt><dd>не ниже ${p.pass.practicalScore}</dd>
+              </dl>
+              <p class="small muted">Все три условия одновременно. Если теория ниже порога, попытка завершается без практики.</p>
+            </section>
+            <section class="card stack">
+              <div class="card-title">Банк заданий</div>
+              <dl class="kv">
+                <dt>Экзаменационные вопросы</dt><dd>${p.bank.examQuestions}</dd>
+                <dt>Тренировочные вопросы</dt><dd>${p.bank.practiceQuestions}</dd>
+                <dt>Практические задания</dt><dd>${p.bank.practicalTasks}</dd>
+              </dl>
+              <p class="small muted">Экзаменационные и тренировочные вопросы не пересекаются. Пересдача возможна через ${plural(p.retakeCooldownDays, "день", "дня", "дней")}.</p>
+            </section>
+          </aside>
+        </div>
+      </div>`;
+  }
+
+  (async () => {
+    const me = await App.shell({ active: "program" });
+    try {
+      render(await api(`/api/programs/${encodeURIComponent(param("slug") || "cns-a")}`), me);
+    } catch (err) {
+      root.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Требования профстандартов — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  #view { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
+  .card-title { font-size: 20px; letter-spacing: -0.015em; }
+  .card-sub { color: var(--ink-2); font-size: 14.5px; margin: 4px 0 16px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; font-family: var(--mono); }
+  .pill.selected { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .pill[disabled] { opacity: .4; cursor: not-allowed; }
+  .card .pills { margin-bottom: 16px; }
+  .stat-row { display: flex; flex-wrap: wrap; gap: 28px; margin-top: 14px; }
+  .stat { font-size: 13.5px; color: var(--ink-3); }
+  .stat b { display: block; font-size: 26px; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .cat { margin-bottom: 20px; }
+  .cat-title, .section-title { font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 18px 0 10px; }
+  .cat-title { margin-top: 0; }
+  .topic-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) auto; gap: 14px; align-items: center; padding: 9px 10px; border-radius: 10px; color: inherit; }
+  .topic-row:hover { background: var(--surface-2); text-decoration: none; }
+  .topic-name { font-weight: 500; }
+  .topic-name small { color: var(--ink-3); font-weight: 400; margin-left: 8px; font-size: 12.5px; }
+  .topic-row .bar { height: 6px; }
+  .topic-count { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lf-block { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+  .lf-head { display: flex; gap: 12px; align-items: baseline; cursor: pointer; }
+  .lf-head:hover .lf-title { color: var(--accent); }
+  .lf-code { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .lf-title { font-weight: 500; }
+  .item { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14.5px; }
+  .item:hover { background: var(--surface-2); }
+  .kind { flex: none; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; margin-right: 2px; }
+  .kind.knowledge { background: var(--accent-soft); color: var(--accent); }
+  .kind.skill { background: var(--ok-soft); color: var(--ok); }
+  .shared { margin-left: auto; padding-left: 10px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+  .crumbs { font-size: 13px; color: var(--ink-3); margin-bottom: 10px; }
+  .crumbs a { cursor: pointer; }
+  .chip.test-only { border-style: dashed; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .cols .section-title { margin-top: 0; }
+  .search-row { display: flex; gap: 10px; margin-bottom: 16px; }
+  .table td { vertical-align: top; }
+  @media (max-width: 720px) {
+    .cols { grid-template-columns: 1fr; }
+    .topic-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .topic-row .bar { display: none; }
+    .shared { display: none; }
+    .search-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap">
+    <div class="page-head">
+      <span class="eyebrow">Справочник</span>
+      <h1 style="font-size:clamp(28px,3.8vw,40px)">Требования профстандартов</h1>
+      <p>Знания и умения, на которых построены программы сертификации, — дословно из пяти действующих профессиональных стандартов Минтруда России в области информационной безопасности.</p>
+    </div>
+    <div class="alert bad" id="error" hidden role="alert"></div>
+    <div class="tabs" id="tabs">
+      <button type="button" class="tab active" data-view="standard">По стандарту</button>
+      <button type="button" class="tab" data-view="topic">По теме</button>
+      <button type="button" class="tab" data-view="search">Поиск</button>
+      <button type="button" class="tab" data-view="certs">Смежные сертификации</button>
+    </div>
+    <div id="view"><div class="skeleton" style="min-height:320px"></div></div>
+    <p class="tiny faint" style="margin-top:28px;max-width:80ch">Темы присвоены автоматически по ключевым словам — пункт может относиться к нескольким темам; небольшая часть общих пунктов темы не имеет.</p>
+  </div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc } = App;
+  const api = (path) => App.api(path);
+  const view = document.getElementById("view");
+  const errorEl = document.getElementById("error");
+  let standards = [];
+  let topics = [];
+  function showError(msg){ errorEl.textContent = msg; errorEl.hidden = false; }
+
+  // Навигация через hash: #standard=06.030, #topic=vpn[&standard=..], #lf=12, #item=345, #search=vpn, #certs
+  function parseHash(){
+    const params = new URLSearchParams(location.hash.slice(1));
+    return Object.fromEntries(params.entries());
+  }
+  function go(params){
+    const h = new URLSearchParams(params).toString();
+    if (location.hash.slice(1) === h) route(); else location.hash = h;
+  }
+  function setTab(name){
+    document.querySelectorAll("#tabs button").forEach(t => t.classList.toggle("active", t.dataset.view === name));
+  }
+  document.querySelectorAll("#tabs button").forEach(t => t.addEventListener("click", () => {
+    const v = t.dataset.view;
+    if (v === "standard") go({ standard: (standards[0] || {}).code || "" });
+    else if (v === "topic") go({ topic: "" });
+    else if (v === "search") go({ search: "" });
+    else go({ certs: "" });
+  }));
+
+  // Делегирование кликов по ссылкам внутри видов.
+  view.addEventListener("click", e => {
+    const el = e.target.closest("[data-go]");
+    if (!el) return;
+    e.preventDefault();
+    go(JSON.parse(el.dataset.go));
+  });
+  const link = (params) => `data-go='${esc(JSON.stringify(params))}'`;
+
+  const KIND = { knowledge: "знание", skill: "умение" };
+  const kindBadge = (k) => `<span class="kind ${k}">${KIND[k]}</span>`;
+  const certChips = (certs) => certs.length
+    ? `<div class="chips">${certs.map(c => `<span class="chip static">${esc(c.vendorTitle)} ${esc(c.name)}</span>`).join("")}</div>`
+    : '<div class="muted">В каталоге нет сертификаций по этим темам.</div>';
+  const topicChips = (list, extra = {}) => `<div class="chips">${list.map(t =>
+    `<a class="chip ${t.testOnly ? "test-only" : ""}" href="#" ${link({ topic: t.slug, ...extra })} ${t.testOnly ? 'title="Есть в банке вопросов, но не названа в профстандартах"' : ""}>${esc(t.title)}${t.testOnly ? '<span class="n">только в вопросах</span>' : t.count ? `<span class="n">${t.count}</span>` : ""}</a>`).join("")}</div>`;
+  // Тема, по которой есть вопросы теста, но нет ни одного пункта стандартов
+  // (облака, антифрод): стандарты эти технологии прямо не называют.
+  const isTestOnly = (t) => t && t.itemCount === 0 && t.questionCount > 0;
+
+  function itemRow(i){
+    return `<div class="item" ${link({ item: i.id })}>${kindBadge(i.kind)}<span class="item-text">${esc(i.text)}</span>${i.sharedTopics && i.sharedTopics.length ? `<span class="shared">общие темы: ${esc(i.sharedTopics.join(", "))}</span>` : ""}</div>`;
+  }
+
+  // ----- По стандарту -----
+  async function renderStandard(code){
+    setTab("standard");
+    code = code || (standards[0] || {}).code;
+    const [index, tree] = await Promise.all([api(`/api/standards/${encodeURIComponent(code)}/topics`), api(`/api/standards/${encodeURIComponent(code)}`)]);
+    const max = Math.max(1, ...index.categories.flatMap(c => c.topics.map(t => t.knowledge + t.skills)));
+    const lfCount = tree.generalizedFunctions.reduce((n, gf) => n + gf.laborFunctions.length, 0);
+    view.innerHTML = `
+      <div class="pills">${standards.map(s => `<button type="button" class="pill ${s.code === code ? "selected" : ""}" ${link({ standard: s.code })}>${esc(s.code)}</button>`).join("")}</div>
+      <div class="card">
+        <h2 class="card-title">${esc(index.code)} — ${esc(index.title)}</h2>
+        <div class="stat-row">
+          <div class="stat"><b>${tree.generalizedFunctions.length}</b>обобщённых функций</div>
+          <div class="stat"><b>${lfCount}</b>трудовых функций</div>
+          <div class="stat"><b>${index.totalItems}</b>знаний и умений</div>
+          <div class="stat"><b>${index.categories.reduce((n, c) => n + c.topics.length, 0)}</b>тем</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">Что нужно знать: индекс тем</h2>
+        <p class="card-sub">Сколько пунктов стандарта относится к теме. Нажмите на тему — откроются трудовые функции, знания и умения.</p>
+        ${index.categories.map(cat => `
+          <div class="cat">
+            <div class="cat-title">${esc(cat.title)}</div>
+            ${cat.topics.map(t => `
+              <a class="topic-row" href="#" ${link({ topic: t.slug, standard: code })}>
+                <span class="topic-name">${esc(t.title)}${t.titleEn ? `<small>${esc(t.titleEn)}</small>` : ""}</span>
+                <span class="bar"><span style="width:${Math.round((t.knowledge + t.skills) / max * 100)}%"></span></span>
+                <span class="topic-count">${t.knowledge} зн · ${t.skills} ум · ${t.laborFunctions.length} ТФ</span>
+              </a>`).join("")}
+          </div>`).join("")}
+        ${index.untaggedItems ? `<div class="muted">Без темы: ${index.untaggedItems} общих пунктов из ${index.totalItems}.</div>` : ""}
+      </div>
+      <div class="card">
+        <h2 class="card-title">Смежные сертификации</h2>
+        <p class="card-sub">Известные вендорские сертификации, чьи темы чаще всего встречаются в этом стандарте, — для ориентира.</p>
+        ${certChips(index.certifications)}
+      </div>
+      <div class="card">
+        <h2 class="card-title">Трудовые функции стандарта</h2>
+        <p class="card-sub">Обобщённые трудовые функции (ОТФ) и входящие в них трудовые функции.</p>
+        ${tree.generalizedFunctions.map(gf => `
+          <div class="section-title">${esc(gf.code)}. ${esc(gf.title)} <span class="muted">· уровень квалификации ${gf.qualificationLevel}</span></div>
+          ${gf.laborFunctions.map(lf => `
+            <div class="lf-block"><div class="lf-head" ${link({ lf: lf.id })}>
+              <span class="lf-code">${esc(lf.code)}</span><span class="lf-title">${esc(lf.title)}</span>
+            </div><div class="muted" style="margin-top:4px;">${lf.knowledge.length} знаний · ${lf.skills.length} умений</div></div>`).join("")}`).join("")}
+      </div>`;
+  }
+
+  // ----- По теме -----
+  async function renderTopic(slug, standardFilter){
+    setTab("topic");
+    const grouped = new Map();
+    for (const t of topics) {
+      if (!grouped.has(t.categoryTitle)) grouped.set(t.categoryTitle, []);
+      grouped.get(t.categoryTitle).push(t);
+    }
+    const list = `
+      <div class="card">
+        <h2 class="card-title">Все темы</h2>
+        <p class="card-sub">Число — сколько знаний и умений по теме во всех пяти стандартах. «Только в вопросах» — тема есть в банке вопросов, но в тексте профстандартов прямо не названа.</p>
+        ${[...grouped.entries()].map(([cat, ts]) => `
+          <div class="cat"><div class="cat-title">${esc(cat)}</div>
+          ${topicChips(ts.map(t => ({ slug: t.slug, title: t.title, count: t.itemCount, testOnly: isTestOnly(t) })))}</div>`).join("")}
+      </div>`;
+    if (!slug) { view.innerHTML = list; return; }
+
+    const topic = await api(`/api/topics/${encodeURIComponent(slug)}${standardFilter ? `?standard=${encodeURIComponent(standardFilter)}` : ""}`);
+    const summary = topics.find(t => t.slug === slug);
+    view.innerHTML = `
+      <div class="card">
+        <div class="crumbs"><a ${link({ topic: "" })}>Все темы</a> · ${esc(topic.categoryTitle)}</div>
+        <h2 class="card-title">${esc(topic.title)}${topic.titleEn ? ` <span class="muted">(${esc(topic.titleEn)})</span>` : ""}</h2>
+        <p class="card-sub">${esc(topic.description)}</p>
+        <div class="pills">
+          <button type="button" class="pill ${standardFilter ? "" : "selected"}" ${link({ topic: slug })}>Все стандарты</button>
+          ${standards.map(s => {
+            const n = summary && summary.standards[s.code] ? summary.standards[s.code].items : 0;
+            return `<button type="button" class="pill ${standardFilter === s.code ? "selected" : ""}" ${link({ topic: slug, standard: s.code })} ${n ? "" : "disabled"}>${esc(s.code)} · ${n}</button>`;
+          }).join("")}
+        </div>
+        <div class="stat-row">
+          <div class="stat"><b>${topic.standards.reduce((n, s) => n + s.laborFunctions.length, 0)}</b>трудовых функций требуют тему</div>
+          <div class="stat"><b>${topic.questionCount}</b>вопросов в банке</div>
+        </div>
+        <div class="section-title">Смежные сертификации</div>
+        ${certChips(topic.certifications)}
+      </div>
+      ${topic.standards.length ? topic.standards.map(s => `
+        <div class="card">
+          <h2 class="card-title"><a href="#" ${link({ standard: s.code })} style="color:inherit">${esc(s.code)} — ${esc(s.title)}</a></h2>
+          <p class="card-sub">Трудовые функции этого стандарта, где нужна тема «${esc(topic.title)}».</p>
+          ${s.laborFunctions.map(lf => `
+            <div class="lf-block">
+              <div class="lf-head" ${link({ lf: lf.id })}><span class="lf-code">${esc(lf.code)}</span><span class="lf-title">${esc(lf.title)}</span></div>
+              <div style="margin-top:6px;">
+                ${lf.knowledge.map(i => itemRow({ ...i, kind: "knowledge" })).join("")}
+                ${lf.skills.map(i => itemRow({ ...i, kind: "skill" })).join("")}
+              </div>
+            </div>`).join("")}
+        </div>`).join("") : `<div class="card"><div class="muted">${isTestOnly(summary)
+          ? `Эта тема есть в банке вопросов (${topic.questionCount} вопр.), но ни один профстандарт не называет её прямо — вопросы проверяют современную практику, на которую опираются общие требования стандартов (защита информации в информационных системах, противодействие атакам).`
+          : "В выбранном стандарте пунктов по этой теме нет."}</div></div>`}
+      ${list}`;
+  }
+
+  // ----- Компетенция (ТФ) -----
+  async function renderLaborFunction(id){
+    setTab("search");
+    const lf = await api(`/api/labor-functions/${encodeURIComponent(id)}`);
+    const itemList = (items, kind) => items.length
+      ? items.map(i => itemRow({ ...i, kind })).join("")
+      : '<div class="muted">нет</div>';
+    view.innerHTML = `
+      <div class="card">
+        <div class="crumbs"><a ${link({ standard: lf.standard.code })}>${esc(lf.standard.code)} ${esc(lf.standard.title)}</a> · ОТФ ${esc(lf.generalizedFunction.code)} «${esc(lf.generalizedFunction.title)}» · уровень ${lf.generalizedFunction.qualificationLevel}</div>
+        <h2 class="card-title"><span class="lf-code">${esc(lf.code)}</span> ${esc(lf.title)}</h2>
+        <p class="card-sub">Трудовая функция: чтобы её выполнять, нужны знания и умения ниже.</p>
+        <div class="section-title">Темы трудовой функции</div>
+        ${topicChips(lf.topics, { standard: lf.standard.code })}
+      </div>
+      <div class="card cols">
+        <div><div class="section-title">Нужно знать (${lf.knowledge.length})</div>${itemList(lf.knowledge, "knowledge")}</div>
+        <div><div class="section-title">Нужно уметь (${lf.skills.length})</div>${itemList(lf.skills, "skill")}</div>
+      </div>
+      <div class="card">
+        <div class="section-title">Смежные сертификации</div>
+        ${certChips(lf.certifications)}
+      </div>`;
+  }
+
+  // ----- Пункт (знание или умение) -----
+  async function renderItem(id){
+    setTab("search");
+    const it = await api(`/api/competency-items/${encodeURIComponent(id)}`);
+    const isSkill = it.kind === "skill";
+    const top = it.counterparts.filter(c => c.sharedTopics.length);
+    const rest = it.counterparts.filter(c => !c.sharedTopics.length);
+    view.innerHTML = `
+      <div class="card">
+        <div class="crumbs"><a ${link({ standard: it.standard.code })}>${esc(it.standard.code)} ${esc(it.standard.title)}</a> · <a ${link({ lf: it.laborFunction.id })}>${esc(it.laborFunction.code)} ${esc(it.laborFunction.title)}</a></div>
+        <h2 class="card-title">${kindBadge(it.kind)}${esc(it.text)}</h2>
+        <p class="card-sub">${isSkill ? "Умение" : "Знание"} трудовой функции <a href="#" ${link({ lf: it.laborFunction.id })}>${esc(it.laborFunction.code)}</a>.</p>
+        <div class="section-title">Темы</div>
+        ${it.topics.length ? topicChips(it.topics) : '<div class="muted">Общий пункт, без темы.</div>'}
+      </div>
+      <div class="card">
+        <div class="section-title">${isSkill ? "Какие знания нужны для этого умения" : "В каких умениях применяется это знание"}</div>
+        <p class="card-sub">Пункты той же трудовой функции. ${top.length ? "Сначала — с общими темами (наиболее связанные)." : ""}</p>
+        ${top.map(itemRow).join("")}
+        ${rest.length ? `<details ${top.length ? "" : "open"}><summary class="muted" style="cursor:pointer;margin:8px 0;">${top.length ? "Остальные" : "Все"} ${isSkill ? "знания" : "умения"} трудовой функции (${rest.length})</summary>${rest.map(itemRow).join("")}</details>` : ""}
+        ${it.counterparts.length ? "" : '<div class="muted">В этой трудовой функции таких пунктов нет.</div>'}
+      </div>
+      <div class="card">
+        <div class="section-title">Те же темы в других стандартах</div>
+        ${it.otherStandards.length ? `<div class="chips">${it.otherStandards.map(s =>
+          `<a class="chip" href="#" ${link({ standard: s.code })}>${esc(s.code)} — ${s.functions} ТФ, ${s.items} пунктов</a>`).join("")}</div>` : '<div class="muted">Нет.</div>'}
+        <div class="section-title">Смежные сертификации</div>
+        ${certChips(it.certifications)}
+      </div>`;
+  }
+
+  // ----- Поиск -----
+  async function renderSearch(q){
+    setTab("search");
+    view.innerHTML = `
+      <div class="card">
+        <h2 class="card-title">Поиск по требованиям</h2>
+        <p class="card-sub">Найдите знание, умение, трудовую функцию или тему: «VPN», «межсетев», «инцидент», «криптограф»…</p>
+        <form class="search-row" id="search-form">
+          <input type="search" class="input" id="search-input" value="${esc(q)}" placeholder="Например: межсетевой экран" />
+          <button class="btn" type="submit">Найти</button>
+        </form>
+        <div id="search-results"></div>
+      </div>`;
+    document.getElementById("search-form").addEventListener("submit", e => {
+      e.preventDefault();
+      go({ search: document.getElementById("search-input").value.trim() });
+    });
+    if (!q || q.length < 2) return;
+    const res = await api(`/api/requirements/search?q=${encodeURIComponent(q)}`);
+    const out = document.getElementById("search-results");
+    if (!res.topics.length && !res.laborFunctions.length && !res.items.length) {
+      out.innerHTML = '<div class="muted">Ничего не найдено. Попробуйте часть слова (например, «криптограф»).</div>';
+      return;
+    }
+    out.innerHTML = `
+      ${res.topics.length ? `<div class="section-title">Темы</div>${topicChips(res.topics)}` : ""}
+      ${res.laborFunctions.length ? `<div class="section-title">Трудовые функции (${res.laborFunctions.length})</div>
+        ${res.laborFunctions.map(lf => `<div class="lf-block"><div class="lf-head" ${link({ lf: lf.id })}><span class="lf-code">${esc(lf.standard_code)} · ${esc(lf.code)}</span><span class="lf-title">${esc(lf.title)}</span></div></div>`).join("")}` : ""}
+      ${res.items.length ? `<div class="section-title">Знания и умения (${res.items.length}${res.items.length === 60 ? "+" : ""})</div>
+        ${res.items.map(i => `<div class="item" ${link({ item: i.id })}>${kindBadge(i.kind)}<span class="item-text">${esc(i.text)}</span><span class="lf-code" style="margin-left:auto;padding-left:10px;">${esc(i.standardCode)} ${esc(i.laborFunction.code)}</span></div>`).join("")}` : ""}`;
+  }
+
+  // ----- Сертификаты -----
+  async function renderCerts(){
+    setTab("certs");
+    const certs = await api("/api/certifications");
+    const topicTitle = new Map(topics.map(t => [t.slug, t.title]));
+    view.innerHTML = `
+      <div class="card">
+        <h2 class="card-title">Смежные сертификации</h2>
+        <p class="card-sub">Известные вендорские сертификации и темы требований, которые они покрывают. Это справочник для ориентира: соответствие тем — экспертная оценка, а сами сертификации к этой платформе отношения не имеют.</p>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>Вендор</th><th>Сертификация</th><th>Темы</th></tr></thead>
+          <tbody>${certs.map(c => `
+            <tr>
+              <td>${esc(c.vendorTitle)}</td>
+              <td><b>${esc(c.name)}</b><div class="muted">${esc(c.level)}</div></td>
+              <td>${topicChips(c.topics.map(t => ({ slug: t, title: topicTitle.get(t) || t })))}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>`;
+  }
+
+  async function route(){
+    errorEl.hidden = true;
+    const h = parseHash();
+    try {
+      if ("item" in h) await renderItem(h.item);
+      else if ("lf" in h) await renderLaborFunction(h.lf);
+      else if ("topic" in h) await renderTopic(h.topic, h.standard);
+      else if ("search" in h) await renderSearch(h.search);
+      else if ("certs" in h) await renderCerts();
+      else await renderStandard(h.standard);
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      showError(err.message);
+    }
+  }
+
+  window.addEventListener("hashchange", route);
+  (async () => {
+    await App.shell({ active: "requirements" });
+    try {
+      [standards, topics] = await Promise.all([api("/api/standards"), api("/api/topics")]);
+    } catch (err) {
+      showError(err.message);
+      return;
+    }
+    route();
+  })();
+</script>
+</body>
+</html>

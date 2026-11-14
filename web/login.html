@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Вход — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .auth { max-width: 440px; margin: 24px auto 0; }
+  .auth .tabs { display: flex; margin-bottom: 20px; }
+  .auth .tabs button { flex: 1; }
+  .auth h1 { font-size: 28px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap">
+    <div class="auth stack">
+      <div>
+        <h1 id="title">Вход в кабинет</h1>
+        <p class="muted" id="subtitle">Продолжите подготовку или посмотрите результаты.</p>
+      </div>
+      <div class="card pad-lg">
+        <div class="tabs" role="tablist">
+          <button type="button" data-mode="login" class="active">Вход</button>
+          <button type="button" data-mode="register">Регистрация</button>
+        </div>
+        <form id="form" class="stack" novalidate>
+          <div class="field" data-only="register">
+            <label for="fullName">Фамилия, имя, отчество</label>
+            <input class="input" id="fullName" autocomplete="name" placeholder="Иванов Иван Иванович" />
+            <span class="hint">Так имя будет напечатано в сертификате — изменить его позже нельзя.</span>
+          </div>
+          <div class="field">
+            <label for="email">Email</label>
+            <input class="input" id="email" type="email" autocomplete="email" placeholder="you@example.ru" required />
+          </div>
+          <div class="field">
+            <label for="password">Пароль</label>
+            <input class="input" id="password" type="password" autocomplete="current-password" required />
+            <span class="hint" data-only="register">Не короче 10 символов.</span>
+          </div>
+          <label class="check" data-only="register">
+            <input type="checkbox" id="consent" />
+            <span>Согласен на обработку персональных данных и на то, что мой сертификат можно проверить по номеру: проверяющий увидит ФИО, программу и срок действия.</span>
+          </label>
+          <div class="alert bad" id="error" hidden role="alert"></div>
+          <button class="btn lg block" type="submit" id="submit">Войти</button>
+        </form>
+      </div>
+      <p class="tiny faint" style="text-align:center">Эксперты входят на <a href="/expert">отдельной странице</a>.</p>
+    </div>
+  </div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { api, param } = App;
+  const $ = (id) => document.getElementById(id);
+  let mode = param("mode") === "register" ? "register" : "login";
+  // next принимается только как путь внутри сайта.
+  const rawNext = param("next") || "";
+  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/cabinet";
+
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+    document.querySelectorAll("[data-only]").forEach((el) => (el.hidden = el.dataset.only !== m));
+    $("title").textContent = m === "login" ? "Вход в кабинет" : "Создайте учётную запись";
+    $("subtitle").textContent = m === "login" ? "Продолжите подготовку или посмотрите результаты." : "Это бесплатно: тренировка открыта сразу после регистрации.";
+    $("submit").textContent = m === "login" ? "Войти" : "Зарегистрироваться";
+    $("password").autocomplete = m === "login" ? "current-password" : "new-password";
+    $("error").hidden = true;
+  }
+  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("submit");
+    btn.disabled = true;
+    $("error").hidden = true;
+    try {
+      if (mode === "login") {
+        await api("/api/people/login", { body: { email: $("email").value, password: $("password").value } });
+      } else {
+        await api("/api/people/register", {
+          body: { fullName: $("fullName").value, email: $("email").value, password: $("password").value, consent: $("consent").checked },
+        });
+      }
+      location.href = next;
+    } catch (err) {
+      const msg = err.message.charAt(0).toUpperCase() + err.message.slice(1);
+      $("error").textContent = msg;
+      $("error").hidden = false;
+      btn.disabled = false;
+    }
+  });
+
+  (async () => {
+    setMode(mode);
+    const me = await App.shell({});
+    if (me) location.replace(next);
+  })();
+</script>
+</body>
+</html>

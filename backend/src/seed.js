@@ -83,10 +83,23 @@ async function loadStandard(code) {
   }
 }
 
-async function upsertReviewer(fullName, email, role, password) {
+// Делит банк вопросов на экзаменационный и тренировочный пулы: каждый
+// третий вопрос каждой трудовой функции — тренировочный. Разбиение
+// зависит только от id, поэтому повторный запуск ничего не меняет.
+async function splitQuestionPools() {
+  await query(
+    `UPDATE quiz_questions q SET pool = CASE WHEN r.n % 3 = 0 THEN 'practice' ELSE 'exam' END
+     FROM (SELECT id, row_number() OVER (PARTITION BY labor_function_id ORDER BY id) AS n FROM quiz_questions) r
+     WHERE r.id = q.id AND q.pool IS DISTINCT FROM CASE WHEN r.n % 3 = 0 THEN 'practice' ELSE 'exam' END`
+  );
+  const { rows } = await query("SELECT pool, count(*)::int AS n FROM quiz_questions GROUP BY pool ORDER BY pool");
+  console.log(`Пулы вопросов: ${rows.map((r) => `${r.pool} — ${r.n}`).join(", ")}`);
+}
+
+async function upsertExpert(fullName, email, role, password) {
   const existing = await query("SELECT id, password_hash FROM reviewers WHERE email = $1", [email]);
   if (existing.rows[0]) {
-    // Реестр уже существует (например, после старой миграции без паролей) —
+    // Запись уже существует (например, после старой миграции без паролей) —
     // проставляем пароль, только если его ещё нет, не трогаем остальное.
     if (!existing.rows[0].password_hash) {
       await query("UPDATE reviewers SET password_hash = $1 WHERE id = $2", [hashPassword(password), existing.rows[0].id]);
@@ -143,16 +156,16 @@ async function seedTopics() {
   console.log(`Темы: ${topics.length}, связей со знаниями/умениями: ${itemLinks}, с вопросами теста: ${questionLinks}`);
 }
 
-// Демо-кандидат для ручной проверки личного кабинета (только если такого
+// Демо-участник для ручной проверки личного кабинета (только если такого
 // email ещё нет — существующую запись не трогаем).
 async function upsertDemoPerson() {
-  const email = "candidate@example.ru";
+  const email = "participant@example.ru";
   const existing = await query("SELECT id FROM people WHERE email_hash = $1", [emailBlindIndex(email)]);
   if (existing.rows[0]) return;
   await query(
-    `INSERT INTO people (full_name, email, email_hash, phone, password_hash, context, osint_consent_at)
-     VALUES ($1, $2, $3, $4, $5, 'candidate', now())`,
-    [encrypt("Демо Кандидат"), encrypt(email), emailBlindIndex(email), encrypt("+79000000000"), hashPassword("candidate123")]
+    `INSERT INTO people (full_name, email, email_hash, password_hash, consent_at)
+     VALUES ($1, $2, $3, $4, now())`,
+    [encrypt("Демо Участник"), encrypt(email), emailBlindIndex(email), hashPassword("participant123")]
   );
 }
 
@@ -160,10 +173,11 @@ async function seed() {
   for (const code of STANDARD_FILES) {
     await loadStandard(code);
   }
+  await splitQuestionPools();
   await seedTopics();
-  await upsertReviewer("А. Ревьюер", "reviewer@example.ru", "reviewer", "reviewer123");
+  await upsertExpert("А. Эксперт", "expert@example.ru", "expert", "expert-demo-123");
   await upsertDemoPerson();
-  console.log("Seed complete. Демо-ревьюер: reviewer@example.ru / reviewer123, демо-кандидат: candidate@example.ru / candidate123");
+  console.log("Seed complete. Демо-эксперт: expert@example.ru / expert-demo-123, демо-участник: participant@example.ru / participant123");
 }
 
 seed()

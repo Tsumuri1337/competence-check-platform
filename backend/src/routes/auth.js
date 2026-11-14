@@ -4,12 +4,12 @@ const { setSessionCookie, clearSessionCookie, SESSION_COOKIE, SESSION_MAX_AGE_SE
 
 // Блокировка перебора пароля: после стольких неудач за окно вход по этому
 // email (или с этого IP) отвечает 429. Ключ по email считается и для
-// несуществующих адресов, чтобы блокировка не выдавала, есть ли такой ревьюер.
+// несуществующих адресов, чтобы блокировка не выдавала, есть ли такой эксперт.
 const WINDOW_MINUTES = 15;
 const MAX_FAILS_PER_EMAIL = 5;
 const MAX_FAILS_PER_IP = 30;
 
-// Хэш для сравнения, когда ревьюера с таким email нет: без этого ответ на
+// Хэш для сравнения, когда эксперта с таким email нет: без этого ответ на
 // неизвестный email заметно быстрее (scrypt не считается) и по времени видно,
 // какие адреса существуют.
 const DUMMY_HASH = hashPassword("dummy-password-for-timing-equalization");
@@ -18,8 +18,8 @@ function reviewerView(r) {
   return { id: r.id, fullName: r.full_name, email: r.email, role: r.role };
 }
 
-// Достаёт ревьюера по сессионной куке текущего запроса — используется в
-// routes/reviewers.js.
+// Достаёт эксперта по сессионной куке текущего запроса — используется в
+// routes/experts.js. (Таблицы reviewers / reviewer_sessions — историческое имя.)
 async function resolveReviewerFromSession(req) {
   const token = req.cookies && req.cookies[SESSION_COOKIE];
   if (!token) return null;
@@ -102,8 +102,8 @@ async function me(req, res) {
 
 // POST /api/auth/change-password  body: { currentPassword, newPassword }
 // Сброса пароля по email нет (в проекте нет почтовой инфраструктуры) — забытый
-// пароль администратор меняет через `node src/create-reviewer.js`. Здесь —
-// смена пароля самим вошедшим ревьюером; все его остальные сессии отзываются.
+// пароль администратор меняет через `node src/create-expert.js`. Здесь —
+// смена пароля самим вошедшим экспертом; все его остальные сессии отзываются.
 async function changePassword(req, res) {
   const reviewer = await resolveReviewerFromSession(req);
   if (!reviewer) {
@@ -142,7 +142,7 @@ module.exports = {
   me,
   changePassword,
   resolveReviewerFromSession,
-  // Общая защита от перебора — используется и входом кандидатов (routes/people.js).
+  // Общая защита от перебора — используется и входом участников (routes/people.js).
   recentFailures,
   WINDOW_MINUTES,
   MAX_FAILS_PER_EMAIL,

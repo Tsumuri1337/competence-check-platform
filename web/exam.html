@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Экзамен — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<link rel="stylesheet" href="/assets/quiz.css" />
+<style>
+  .stepper { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
+  .stepper span { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; font-size: 13.5px; font-weight: 500; color: var(--ink-3); background: var(--surface-2); }
+  .stepper span i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: var(--surface); }
+  .stepper span.on { background: var(--accent-soft); color: var(--accent); }
+  .stepper span.on i { background: var(--accent); color: var(--accent-ink); }
+  .stepper span.done { color: var(--ok); background: var(--ok-soft); }
+  .stepper span.done i { background: var(--ok); color: #fff; }
+
+  .rules li { margin-bottom: 10px; }
+  .rules { margin: 0; padding-left: 20px; color: var(--ink-2); }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .fact { padding: 16px; border-radius: 12px; background: var(--surface-2); }
+  .fact b { display: block; font-size: 24px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .fact span { font-size: 13px; color: var(--ink-2); }
+
+  .timer { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .timer b { font-family: var(--mono); font-size: 30px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .timer.low b { color: var(--bad); }
+  .navgrid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .navgrid button { aspect-ratio: 1; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 0; }
+  .navgrid button.answered { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .navgrid button.current { border-color: var(--accent); color: var(--ink); }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--ink-3); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid var(--line); }
+  .legend i.a { background: var(--accent-soft); border-color: transparent; }
+  .sidebar { position: sticky; top: 88px; }
+
+  .task-head { display: flex; gap: 12px; align-items: baseline; }
+  .task-head .n { font-family: var(--mono); font-weight: 600; color: var(--accent); }
+  .counter { font-size: 12.5px; color: var(--ink-3); text-align: right; }
+
+  @media (max-width: 900px) {
+    .sidebar { position: static; order: -1; }
+    .navgrid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap" id="root"><div class="skeleton" style="min-height:420px"></div></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, param, plural } = App;
+  const root = document.getElementById("root");
+  let attemptId = Number(param("id")) || null;
+
+  const stepper = (stage) => {
+    const steps = [["theory", "Теория"], ["practical", "Практика"], ["review", "Проверка экспертом"]];
+    const at = steps.findIndex((s) => s[0] === stage);
+    return `<div class="stepper">${steps
+      .map(([, label], i) => `<span class="${i < at ? "done" : i === at ? "on" : ""}"><i>${i < at ? "✓" : i + 1}</i>${label}</span>`)
+      .join("")}</div>`;
+  };
+
+  // ---------- Правила и старт ----------
+  async function renderRules(slug) {
+    const program = await api(`/api/programs/${encodeURIComponent(slug)}`);
+    root.className = "wrap narrow";
+    root.innerHTML = `
+      <div class="page-head">
+        <span class="eyebrow">Экзамен · ${esc(program.code)}</span>
+        <h1 style="font-size:clamp(26px,3.4vw,38px)">${esc(program.title)}</h1>
+        <p>Прочитайте правила до начала: таймер запустится сразу после нажатия кнопки и не останавливается.</p>
+      </div>
+      <div class="stack lg">
+        <div class="facts">
+          <div class="fact"><b>${program.exam.questions}</b><span>вопросов с одним верным ответом</span></div>
+          <div class="fact"><b>${program.exam.timeLimitMinutes}</b><span>минут на теорию</span></div>
+          <div class="fact"><b>${program.exam.practicalTasks}</b><span>практических задания</span></div>
+          <div class="fact"><b>${program.pass.total}</b><span>проходной балл из 100</span></div>
+        </div>
+        <div class="card pad-lg stack">
+          <h3>Правила</h3>
+          <ul class="rules">
+            <li><b>Теория.</b> На ${plural(program.exam.questions, "вопрос", "вопроса", "вопросов")} даётся ${program.exam.timeLimitMinutes} минут. Вопросы можно пропускать и возвращаться к ним. Когда время выйдет, ответы отправятся автоматически.</li>
+            <li><b>Одна отправка.</b> После отправки теории изменить ответы нельзя. Неотвеченный вопрос считается неверным.</li>
+            <li><b>Порог теории — ${program.pass.theoryPercent}%.</b> Если он не набран, попытка завершается без практической части.</li>
+            <li><b>Практика.</b> ${plural(program.exam.practicalTasks, "задание", "задания", "заданий")} в свободной форме, без таймера. Их проверяет эксперт по рубрике; нужно набрать не меньше ${program.pass.practicalScore} из 100.</li>
+            <li><b>Пересдача.</b> Если экзамен не сдан, новая попытка доступна через ${plural(program.retakeCooldownDays, "день", "дня", "дней")}.</li>
+            <li><b>Самостоятельность.</b> Отвечайте сами. При нарушении правил сертификат может быть отозван.</li>
+          </ul>
+          <label class="check"><input type="checkbox" id="agree" /><span>Я прочитал правила и готов начать — у меня есть ${program.exam.timeLimitMinutes} минут без перерывов.</span></label>
+          <div class="alert bad" id="error" hidden role="alert"></div>
+          <div class="row">
+            <button class="btn lg" id="start" type="button" disabled>Начать экзамен</button>
+            <a class="btn lg quiet" href="/practice?program=${esc(program.slug)}">Сначала потренироваться</a>
+          </div>
+        </div>
+      </div>`;
+    const agree = document.getElementById("agree");
+    const start = document.getElementById("start");
+    agree.addEventListener("change", () => (start.disabled = !agree.checked));
+    start.addEventListener("click", async () => {
+      start.disabled = true;
+      try {
+        const res = await api("/api/assessments", { body: { programSlug: program.slug } });
+        location.replace(`/exam?id=${res.assessmentId}`);
+      } catch (err) {
+        if (err.data && err.data.assessmentId) return location.replace(`/exam?id=${err.data.assessmentId}`);
+        const box = document.getElementById("error");
+        box.textContent = err.message;
+        box.hidden = false;
+        start.disabled = !agree.checked;
+      }
+    });
+  }
+
+  // ---------- Теория ----------
+  // Ответы и время по вопросам хранятся в браузере до отправки — обновление
+  // страницы ничего не теряет. Таймер считает сервер (deadline); здесь он
+  // только показывается, с поправкой на расхождение часов.
+  const storeKey = () => `exam:${attemptId}`;
+  function loadDraft() {
+    try {
+      return JSON.parse(localStorage.getItem(storeKey())) || {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveDraft(draft) {
+    try {
+      localStorage.setItem(storeKey(), JSON.stringify(draft));
+    } catch (e) {
+      /* без сохранения черновика экзамен всё равно работает */
+    }
+  }
+
+  async function renderTheory() {
+    const quiz = await api(`/api/assessments/${attemptId}/quiz`);
+    const questions = quiz.questions;
+    const draft = loadDraft();
+    const answers = draft.answers || {};
+    const times = draft.times || {};
+    let current = Math.min(draft.current || 0, questions.length - 1);
+    const clockOffset = new Date(quiz.serverTime).getTime() - Date.now();
+    const deadline = new Date(quiz.deadline).getTime();
+    let shownAt = Date.now();
+    let submitting = false;
+
+    root.className = "wrap";
+    root.innerHTML = `
+      ${stepper("theory")}
+      <div class="grid side">
+        <div id="question"></div>
+        <aside class="sidebar stack">
+          <div class="card stack">
+            <div class="timer" id="timer"><span class="small muted">Осталось</span><b>--:--</b></div>
+            <div class="bar thin"><span id="timebar" style="width:100%"></span></div>
+          </div>
+          <div class="card stack">
+            <div class="row between"><span class="card-title" style="margin:0">Вопросы</span><span class="small muted" id="count"></span></div>
+            <div class="navgrid" id="navgrid"></div>
+            <div class="legend"><span><i class="a"></i>отвечен</span><span><i></i>пропущен</span></div>
+            <button class="btn block" id="finish" type="button">Завершить теорию</button>
+          </div>
+        </aside>
+      </div>`;
+
+    const persist = () => saveDraft({ answers, times, current });
+    const trackTime = () => {
+      const q = questions[current];
+      times[q.id] = (times[q.id] || 0) + (Date.now() - shownAt);
+      shownAt = Date.now();
+    };
+    const answeredCount = () => questions.filter((q) => answers[q.id] !== undefined).length;
+
+    function paintNav() {
+      document.getElementById("navgrid").innerHTML = questions
+        .map((q, i) => `<button type="button" data-i="${i}" class="${answers[q.id] !== undefined ? "answered" : ""} ${i === current ? "current" : ""}" aria-label="Вопрос ${i + 1}">${i + 1}</button>`)
+        .join("");
+      document.getElementById("count").textContent = `${answeredCount()} из ${questions.length}`;
+    }
+
+    function paintQuestion() {
+      const q = questions[current];
+      document.getElementById("question").innerHTML = `
+        <div class="card pad-lg stack">
+          <div class="row between"><span class="eyebrow">Вопрос ${current + 1} из ${questions.length}</span></div>
+          <h2 class="q-text">${esc(q.text)}</h2>
+          <div class="options" id="options">
+            ${q.options.map((o, i) => `<button type="button" class="option ${answers[q.id] === i ? "selected" : ""}" data-i="${i}"><span class="key">${"АБВГ"[i]}</span><span>${esc(o)}</span></button>`).join("")}
+          </div>
+          <div class="row between">
+            <button class="btn ghost" id="prev" type="button" ${current === 0 ? "disabled" : ""}>Назад</button>
+            <button class="btn" id="next" type="button">${current === questions.length - 1 ? "К проверке" : "Дальше"}</button>
+          </div>
+        </div>`;
+      document.getElementById("options").addEventListener("click", (e) => {
+        const btn = e.target.closest(".option");
+        if (!btn) return;
+        answers[q.id] = Number(btn.dataset.i);
+        persist();
+        document.querySelectorAll(".option").forEach((b) => b.classList.toggle("selected", b === btn));
+        paintNav();
+      });
+      document.getElementById("prev").addEventListener("click", () => goTo(current - 1));
+      document.getElementById("next").addEventListener("click", () => (current === questions.length - 1 ? confirmFinish() : goTo(current + 1)));
+      paintNav();
+    }
+
+    function goTo(i) {
+      trackTime();
+      current = Math.max(0, Math.min(questions.length - 1, i));
+      persist();
+      paintQuestion();
+      window.scrollTo({ top: 0 });
+    }
+
+    function confirmFinish() {
+      trackTime();
+      const skipped = questions.map((q, i) => (answers[q.id] === undefined ? i : -1)).filter((i) => i >= 0);
+      document.getElementById("question").innerHTML = `
+        <div class="card pad-lg stack">
+          <span class="eyebrow">Проверка перед отправкой</span>
+          <h2>Отвечено ${answeredCount()} из ${questions.length}</h2>
+          ${
+            skipped.length
+              ? `<div class="alert warn">Без ответа: ${plural(skipped.length, "вопрос", "вопроса", "вопросов")}. Они будут засчитаны как неверные.</div>
+                 <div class="chips">${skipped.map((i) => `<button type="button" class="chip" data-jump="${i}">Вопрос ${i + 1}</button>`).join("")}</div>`
+              : `<div class="alert ok">Вы ответили на все вопросы.</div>`
+          }
+          <p class="muted">После отправки изменить ответы нельзя.</p>
+          <div class="row">
+            <button class="btn" id="send" type="button">Отправить ответы</button>
+            <button class="btn ghost" id="back" type="button">Вернуться к вопросам</button>
+          </div>
+        </div>`;
+      document.getElementById("question").querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => goTo(Number(b.dataset.jump))));
+      document.getElementById("back").addEventListener("click", () => goTo(current));
+      document.getElementById("send").addEventListener("click", () => submit(false));
+    }
+
+    async function submit(auto) {
+      if (submitting) return;
+      submitting = true;
+      clearInterval(tick);
+      if (!auto) trackTime();
+      const responses = questions
+        .filter((q) => answers[q.id] !== undefined)
+        .map((q) => ({ questionId: q.id, selectedIndex: answers[q.id], timeMs: times[q.id] || 0 }));
+      document.getElementById("question").innerHTML = `<div class="card pad-lg empty">${auto ? "Время вышло — отправляем ответы…" : "Отправляем ответы…"}</div>`;
+      try {
+        const res = await api(`/api/assessments/${attemptId}/quiz-responses`, { body: { responses } });
+        try { localStorage.removeItem(storeKey()); } catch (e) { /* не критично */ }
+        renderTheoryResult(res);
+      } catch (err) {
+        if (err.status === 409) return location.replace(`/result?id=${attemptId}`);
+        submitting = false;
+        document.getElementById("question").innerHTML = `<div class="card pad-lg stack"><div class="alert bad">${esc(err.message)}</div><button class="btn" id="retry" type="button">Повторить отправку</button></div>`;
+        document.getElementById("retry").addEventListener("click", () => submit(auto));
+      }
+    }
+
+    document.getElementById("navgrid").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b) goTo(Number(b.dataset.i));
+    });
+    document.getElementById("finish").addEventListener("click", confirmFinish);
+
+    const total = quiz.timeLimitMinutes * 60000;
+    function paintTimer() {
+      const left = Math.max(0, deadline - (Date.now() + clockOffset));
+      const m = Math.floor(left / 60000);
+      const s = Math.floor((left % 60000) / 1000);
+      const timer = document.getElementById("timer");
+      timer.querySelector("b").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      timer.classList.toggle("low", left < 5 * 60000);
+      document.getElementById("timebar").style.width = `${Math.round((left / total) * 100)}%`;
+      if (left <= 0) submit(true);
+    }
+    const tick = setInterval(paintTimer, 500);
+    paintQuestion();
+    paintTimer();
+  }
+
+  function renderTheoryResult(res) {
+    root.className = "wrap narrow";
+    const passed = res.theoryPassed;
+    root.innerHTML = `
+      ${stepper(passed ? "practical" : "theory")}
+      <div class="card pad-lg stack" style="align-items:center;text-align:center">
+        <div class="ring ${passed ? "ok" : "bad"}" style="--v:${res.theoryPercent}"><div><b>${res.theoryPercent}%</b><span>теория</span></div></div>
+        <h2>${passed ? "Теория сдана" : "Теория не сдана"}</h2>
+        <p class="muted">Верных ответов: ${res.correctCount} из ${res.total}. Проходной порог с учётом сложности вопросов — ${res.requiredPercent}%.</p>
+        ${
+          passed
+            ? `<p>Осталась практическая часть. Таймера нет — отвечайте обстоятельно.</p><button class="btn lg" id="go" type="button">Перейти к практике</button>`
+            : `<p>Попытка завершена. Посмотрите разбор по темам — он покажет, что повторить перед пересдачей.</p><a class="btn lg" href="/result?id=${attemptId}">Разбор попытки</a>`
+        }
+      </div>`;
+    const go = document.getElementById("go");
+    if (go) go.addEventListener("click", renderPractical);
+  }
+
+  // ---------- Практика ----------
+  async function renderPractical() {
+    const tasks = await api(`/api/assessments/${attemptId}/practical-task`);
+    const draftKey = `exam-practical:${attemptId}`;
+    let drafts = {};
+    try { drafts = JSON.parse(localStorage.getItem(draftKey)) || {}; } catch (e) { drafts = {}; }
+
+    root.className = "wrap narrow";
+    root.innerHTML = `
+      ${stepper("practical")}
+      <div class="page-head">
+        <h1 style="font-size:clamp(24px,3vw,34px)">Практическая часть</h1>
+        <p>Опишите, как бы вы действовали: конкретные шаги, настройки, проверки. Эксперт оценивает полноту и точность, а не объём. Черновик сохраняется в этом браузере.</p>
+      </div>
+      <div class="stack lg">
+        ${tasks
+          .map(
+            (t, i) => `<div class="card pad-lg stack">
+              <div class="task-head"><span class="n">Задание ${i + 1}</span></div>
+              <p class="prose" style="font-size:16.5px;font-weight:500">${esc(t.prompt)}</p>
+              <textarea class="input" data-task="${t.id}" rows="10" placeholder="Ваш ответ…" aria-label="Ответ на задание ${i + 1}">${esc(drafts[t.id] ?? t.submissionText ?? "")}</textarea>
+              <div class="counter" data-count="${t.id}"></div>
+            </div>`
+          )
+          .join("")}
+        <div class="alert bad" id="error" hidden role="alert"></div>
+        <div class="row">
+          <button class="btn lg" id="send" type="button">Отправить на проверку</button>
+          <span class="small muted">После отправки ответы уйдут эксперту.</span>
+        </div>
+      </div>`;
+
+    const areas = [...root.querySelectorAll("textarea")];
+    const paintCount = (a) => (root.querySelector(`[data-count="${a.dataset.task}"]`).textContent = `${a.value.trim().length} знаков`);
+    areas.forEach((a) => {
+      paintCount(a);
+      a.addEventListener("input", () => {
+        drafts[a.dataset.task] = a.value;
+        try { localStorage.setItem(draftKey, JSON.stringify(drafts)); } catch (e) { /* не критично */ }
+        paintCount(a);
+      });
+    });
+
+    document.getElementById("send").addEventListener("click", async () => {
+      const box = document.getElementById("error");
+      box.hidden = true;
+      const empty = areas.findIndex((a) => !a.value.trim());
+      if (empty >= 0) {
+        box.textContent = `Заполните ответ на задание ${empty + 1} — пустой ответ отправить нельзя.`;
+        box.hidden = false;
+        areas[empty].focus();
+        return;
+      }
+      const btn = document.getElementById("send");
+      btn.disabled = true;
+      try {
+        for (const a of areas) {
+          await api(`/api/assessments/${attemptId}/practical-submission`, { body: { taskId: Number(a.dataset.task), submissionText: a.value } });
+        }
+        try { localStorage.removeItem(draftKey); } catch (e) { /* не критично */ }
+        location.replace(`/result?id=${attemptId}`);
+      } catch (err) {
+        box.textContent = err.message;
+        box.hidden = false;
+        btn.disabled = false;
+      }
+    });
+  }
+
+  (async () => {
+    const me = await App.shell({});
+    if (!App.requireLogin(me)) return;
+    try {
+      if (!attemptId) {
+        const slug = param("program");
+        if (!slug) return location.replace("/cabinet");
+        // Если по программе уже есть незавершённая попытка — продолжаем её.
+        const active = me.attempts.find((a) => a.program && a.program.slug === slug && !a.result);
+        if (active) return location.replace(active.stage === "review" ? `/result?id=${active.id}` : `/exam?id=${active.id}`);
+        return await renderRules(slug);
+      }
+      const attempt = await api(`/api/assessments/${attemptId}`);
+      if (attempt.stage === "theory") await renderTheory();
+      else if (attempt.stage === "practical") await renderPractical();
+      else location.replace(`/result?id=${attemptId}`);
+    } catch (err) {
+      root.className = "wrap narrow";
+      root.innerHTML = `<div class="stack"><div class="alert bad">${esc(err.message)}</div><a class="btn ghost" href="/cabinet" style="align-self:flex-start">В кабинет</a></div>`;
+    }
+  })();
+</script>
+</body>
+</html>

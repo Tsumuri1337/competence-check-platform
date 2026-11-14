@@ -1,9 +1,22 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startTestServer, uniqueEmail, registerPerson, cleanupAssessment, cleanupPerson, pool } = require("../test-support/helpers");
+const {
+  PROGRAM,
+  startTestServer,
+  uniqueEmail,
+  registerPerson,
+  takeQuiz,
+  cleanupPerson,
+  json,
+  pool,
+} = require("../test-support/helpers");
+const { programBySlug, programScope } = require("../src/lib/programs");
+const { stratifiedSample } = require("../src/routes/assessments");
 
 let server, baseUrl, cookie;
 const email = uniqueEmail("flow");
+const otherEmail = uniqueEmail("flow-other");
+const program = programBySlug.get(PROGRAM);
 let assessmentId;
 
 test.before(async () => {
@@ -12,131 +25,129 @@ test.before(async () => {
 });
 
 test.after(async () => {
-  if (assessmentId) await cleanupAssessment(assessmentId);
   await cleanupPerson(email);
+  await cleanupPerson(otherEmail);
   server.close();
   await pool.end();
 });
 
-test("POST /api/assessments requires a logged-in person", async () => {
-  const res = await fetch(`${baseUrl}/api/assessments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ standardCode: "06.030" }),
-  });
-  assert.equal(res.status, 401);
+const get = (path, c = cookie) => fetch(`${baseUrl}${path}`, { headers: { Cookie: c } });
+
+test("starting an attempt requires a logged-in participant and an active program", async () => {
+  assert.equal((await fetch(`${baseUrl}/api/assessments`, json(null, { programSlug: PROGRAM }))).status, 401);
+  assert.equal((await fetch(`${baseUrl}/api/assessments`, json(cookie, { programSlug: "no-such" }))).status, 404);
+  // Программа объявлена, но экзамен по ней ещё не открыт.
+  assert.equal((await fetch(`${baseUrl}/api/assessments`, json(cookie, { programSlug: "cns-p" }))).status, 409);
 });
 
-test("POST /api/assessments starts a new assessment", async () => {
-  const res = await fetch(`${baseUrl}/api/assessments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie },
-    body: JSON.stringify({ standardCode: "06.030" }),
-  });
+test("POST /api/assessments starts an attempt; a second active attempt is refused", async () => {
+  const res = await fetch(`${baseUrl}/api/assessments`, json(cookie, { programSlug: PROGRAM }));
   assert.equal(res.status, 201);
   const data = await res.json();
-  assert.equal(data.status, "in_progress");
-  assert.ok(Number.isInteger(data.assessmentId));
+  assert.equal(data.stage, "theory");
   assessmentId = data.assessmentId;
+
+  const again = await fetch(`${baseUrl}/api/assessments`, json(cookie, { programSlug: PROGRAM }));
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).assessmentId, assessmentId);
 });
 
-test("GET /api/assessments/:id/quiz draws exactly 50 questions and hides the correct answer", async () => {
-  const res = await fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz`, { headers: { Cookie: cookie } });
+test("stratified sampling takes from every group before taking a second item from any", () => {
+  const groups = new Map([
+    ["a", [1, 2, 3, 4, 5, 6, 7, 8]],
+    ["b", [11, 12]],
+    ["c", [21]],
+  ]);
+  const three = stratifiedSample(groups, 3);
+  assert.equal(new Set(three.map((id) => Math.floor(id / 10))).size, 3);
+  assert.equal(stratifiedSample(groups, 100).length, 11); // не больше, чем есть
+});
+
+test("the theory part draws the program's number of questions from the exam pool of its labor functions, hides answers, starts the timer", async () => {
+  const res = await get(`/api/assessments/${assessmentId}/quiz`);
   assert.equal(res.status, 200);
   const quiz = await res.json();
-  assert.equal(quiz.length, 50);
-  for (const q of quiz) {
+  assert.equal(quiz.questions.length, program.exam.questions);
+  for (const q of quiz.questions) {
     assert.equal(q.options.length, 4);
     assert.equal("correctIndex" in q, false);
     assert.equal("correct_index" in q, false);
   }
+  assert.equal(quiz.timeLimitMinutes, program.exam.timeLimitMinutes);
+  assert.equal(new Date(quiz.deadline) - new Date(quiz.startedAt), program.exam.timeLimitMinutes * 60000);
+
+  const scope = await programScope(program);
+  const { rows } = await pool.query("SELECT pool, labor_function_id FROM quiz_questions WHERE id = ANY($1)", [quiz.questions.map((q) => q.id)]);
+  assert.ok(rows.every((r) => r.pool === "exam"), "practice-pool questions must never appear in an exam");
+  assert.ok(rows.every((r) => scope.laborFunctionIds.includes(r.labor_function_id)));
+  assert.equal(new Set(rows.map((r) => r.labor_function_id)).size, scope.laborFunctionIds.length, "every labor function of the program is represented");
 });
 
-test("GET /api/assessments/:id/quiz is stable across repeated calls (persisted assignment)", async () => {
-  const [res1, res2] = await Promise.all([
-    fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz`, { headers: { Cookie: cookie } }),
-    fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz`, { headers: { Cookie: cookie } }),
-  ]);
-  const [quiz1, quiz2] = await Promise.all([res1.json(), res2.json()]);
-  assert.deepEqual(quiz1, quiz2);
+test("the draw and the timer start are stable across repeated calls", async () => {
+  const [a, b] = await Promise.all([get(`/api/assessments/${assessmentId}/quiz`), get(`/api/assessments/${assessmentId}/quiz`)]).then((rs) =>
+    Promise.all(rs.map((r) => r.json()))
+  );
+  assert.deepEqual(a.questions, b.questions);
+  assert.equal(a.startedAt, b.startedAt);
 });
 
-test("submitting the canonically-correct answer for every question scores 50/50 through the shuffled option order", async () => {
-  const { rows } = await pool.query("SELECT quiz_assignment FROM assessments WHERE id = $1", [assessmentId]);
-  const assignment = rows[0].quiz_assignment;
-  const questionIds = assignment.map((a) => a.questionId);
-  const { rows: questionRows } = await pool.query("SELECT id, correct_index FROM quiz_questions WHERE id = ANY($1)", [
-    questionIds,
-  ]);
-  const correctById = new Map(questionRows.map((r) => [r.id, r.correct_index]));
+test("practical tasks are locked until the theory part is submitted", async () => {
+  assert.equal((await get(`/api/assessments/${assessmentId}/practical-task`)).status, 409);
+  assert.equal((await get(`/api/assessments/${assessmentId}/result`)).status, 409);
+});
 
-  const responses = assignment.map((a) => {
-    const canonicalCorrect = correctById.get(a.questionId);
-    const presentedIndex = a.optionOrder.indexOf(canonicalCorrect);
-    return { questionId: a.questionId, selectedIndex: presentedIndex };
-  });
-
-  const res = await fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz-responses`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie },
-    body: JSON.stringify({ responses }),
-  });
+test("correct answers score through the shuffled option order; answers can be submitted only once", async () => {
+  const res = await takeQuiz(baseUrl, cookie, assessmentId);
   assert.equal(res.status, 200);
   const data = await res.json();
-  assert.equal(data.correctCount, 50);
-  assert.equal(data.total, 50);
+  assert.equal(data.correctCount, program.exam.questions);
+  assert.equal(data.theoryPercent, 100);
+  assert.equal(data.theoryPassed, true);
+  assert.equal(data.stage, "practical");
+
+  const again = await fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz-responses`, json(cookie, { responses: [] }));
+  assert.equal(again.status, 409);
+  assert.equal((await get(`/api/assessments/${assessmentId}/quiz`)).status, 409);
 });
 
-let taskIds = [];
+test("the attempt goes to review only once every ASSIGNED task has an answer", async () => {
+  const tasks = await get(`/api/assessments/${assessmentId}/practical-task`).then((r) => r.json());
+  assert.equal(tasks.length, program.exam.practicalTasks);
+  assert.ok(tasks.every((t) => t.submissionText === null && !("rubric" in t)), "the rubric is never shown to the participant");
 
-test("GET /api/assessments/:id/practical-task draws exactly 2 tasks", async () => {
-  const res = await fetch(`${baseUrl}/api/assessments/${assessmentId}/practical-task`, { headers: { Cookie: cookie } });
-  assert.equal(res.status, 200);
-  const tasks = await res.json();
-  assert.equal(tasks.length, 2);
-  taskIds = tasks.map((t) => t.id);
+  const post = (body) => fetch(`${baseUrl}/api/assessments/${assessmentId}/practical-submission`, json(cookie, body));
+  assert.equal((await post({ taskId: tasks[0].id, submissionText: "   " })).status, 400);
+  assert.equal((await post({ taskId: 999999, submissionText: "чужое задание" })).status, 400);
+
+  const first = await post({ taskId: tasks[0].id, submissionText: "Ответ на первое задание" }).then((r) => r.json());
+  assert.equal(first.stage, "practical");
+  // Сохранённый ответ возвращается — страницу можно обновить и продолжить.
+  const reloaded = await get(`/api/assessments/${assessmentId}/practical-task`).then((r) => r.json());
+  assert.equal(reloaded[0].submissionText, "Ответ на первое задание");
+
+  const last = await post({ taskId: tasks[1].id, submissionText: "Ответ на второе задание" }).then((r) => r.json());
+  assert.equal(last.stage, "review");
+
+  const status = await get(`/api/assessments/${assessmentId}`).then((r) => r.json());
+  assert.equal(status.stage, "review");
+  assert.equal(status.result, null);
 });
 
-test("assessment only completes once every ASSIGNED task (not the whole bank) has a submission", async () => {
-  const before = await fetch(`${baseUrl}/api/assessments/${assessmentId}`, { headers: { Cookie: cookie } }).then((r) => r.json());
-  assert.equal(before.status, "in_progress");
-
-  const first = await fetch(`${baseUrl}/api/assessments/${assessmentId}/practical-submission`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie },
-    body: JSON.stringify({ taskId: taskIds[0], submissionText: "Первое задание, автотест." }),
-  });
-  assert.equal(first.status, 201);
-
-  const mid = await fetch(`${baseUrl}/api/assessments/${assessmentId}`, { headers: { Cookie: cookie } }).then((r) => r.json());
-  assert.equal(mid.status, "in_progress", "should not complete after only 1 of 2 assigned tasks");
-
-  const second = await fetch(`${baseUrl}/api/assessments/${assessmentId}/practical-submission`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie },
-    body: JSON.stringify({ taskId: taskIds[1], submissionText: "Второе задание, автотест." }),
-  });
-  assert.equal(second.status, 201);
-
-  const after = await fetch(`${baseUrl}/api/assessments/${assessmentId}`, { headers: { Cookie: cookie } }).then((r) => r.json());
-  assert.equal(after.status, "completed");
+test("while under review the participant sees the theory score only — no total, no expert-side flags", async () => {
+  const result = await get(`/api/assessments/${assessmentId}/result`).then((r) => r.json());
+  assert.equal(result.score.total, null);
+  assert.deepEqual(result.score.components.map((c) => c.key), ["theory"]);
+  assert.equal(result.score.flags, undefined);
+  assert.ok(result.topicBreakdown.length > 0);
+  assert.ok(result.practical.every((p) => p.score === null && p.notes === null));
+  assert.equal(result.feedback, null);
 });
 
-test("another logged-in person cannot read or answer someone else's assessment", async () => {
-  const otherEmail = uniqueEmail("intruder");
-  const { cookie: otherCookie } = await registerPerson(baseUrl, { email: otherEmail });
-  try {
-    for (const path of ["", "/quiz", "/practical-task", "/self-assessment"]) {
-      const res = await fetch(`${baseUrl}/api/assessments/${assessmentId}${path}`, { headers: { Cookie: otherCookie } });
-      assert.equal(res.status, 404, `GET ${path || "/"} should 404 for a non-owner`);
-    }
-    const res = await fetch(`${baseUrl}/api/assessments/${assessmentId}/quiz-responses`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: otherCookie },
-      body: JSON.stringify({ responses: [{ questionId: 1, selectedIndex: 0 }] }),
-    });
-    assert.equal(res.status, 404);
-  } finally {
-    await cleanupPerson(otherEmail);
+test("another participant cannot read or answer someone else's attempt", async () => {
+  const other = await registerPerson(baseUrl, { email: otherEmail });
+  for (const path of ["", "/quiz", "/practical-task", "/result"]) {
+    assert.equal((await get(`/api/assessments/${assessmentId}${path}`, other.cookie)).status, 404, path);
   }
+  const post = await fetch(`${baseUrl}/api/assessments/${assessmentId}/practical-submission`, json(other.cookie, { taskId: 1, submissionText: "x" }));
+  assert.equal(post.status, 404);
 });
