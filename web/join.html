@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Исследование — Периметр</title>
+<meta name="description" content="Исследование подготовки специалистов по информационной безопасности: 30 вопросов по пяти профессиональным стандартам, результат сразу." />
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<style>
+  .join { max-width: 760px; margin: 0 auto; }
+  .join h1 { font-size: clamp(28px, 4vw, 44px); margin: 12px 0 16px; }
+  .join .lead { font-size: 18px; color: var(--ink-2); }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .fact { padding: 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .fact b { display: block; font-size: 26px; letter-spacing: -0.02em; }
+  .fact span { font-size: 13.5px; color: var(--ink-2); }
+  .data-list { margin: 0; padding-left: 20px; color: var(--ink-2); }
+  .data-list li { margin-bottom: 8px; }
+  .code-form { display: grid; gap: 8px; }
+  .code-form label { font-weight: 600; }
+  .code-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .code-row .input { flex: 1; min-width: 180px; font-size: 20px; letter-spacing: .12em; text-transform: uppercase; height: 52px; }
+  @media (max-width: 640px) { .facts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap">
+    <div class="join stack lg" id="root"><div class="skeleton" style="min-height:360px"></div></div>
+  </div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, param } = App;
+  const root = document.getElementById("root");
+
+  // Участник вводит личный код, выданный организатором. Новый код ведёт к
+  // форме профиля, уже использованный возвращает к своим результатам.
+  // Ссылка вида /join?p=XXXX-XXXX подставляет код в поле.
+  function render(me) {
+    const entry = me
+      ? `<div class="row"><a class="btn lg" href="/diagnostic">Перейти к диагностике</a></div>`
+      : `<form class="code-form" id="code-form" novalidate>
+          <label for="code">Личный код участника</label>
+          <div class="code-row">
+            <input class="input mono" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" maxlength="12" value="${esc(param("p") || "")}" />
+            <button class="btn lg" type="submit" id="code-submit">Продолжить</button>
+          </div>
+          <span class="hint">Код выдаёт организатор исследования, у каждого участника свой. По этому же коду можно вернуться к своим результатам.</span>
+          <div class="alert bad" id="code-error" hidden role="alert"></div>
+        </form>`;
+    root.innerHTML = `
+      <section>
+        <span class="eyebrow">Исследование</span>
+        <h1>Насколько подготовка специалистов по ИБ соответствует требованиям работы?</h1>
+        <p class="lead">Профессиональные стандарты Минтруда описывают, что специалист должен знать и уметь на работе. Мы проверяем, как с этими требованиями справляются студенты, выпускники и работающие специалисты, и где у каждой группы пробелы.</p>
+      </section>
+      <section class="card pad-lg">${entry}</section>
+      <section class="facts">
+        <div class="fact"><b>30</b><span>вопросов, по 6 на каждый из пяти профстандартов</span></div>
+        <div class="fact"><b>≈ 20 мин</b><span>без ограничения по времени</span></div>
+        <div class="fact"><b>Сразу</b><span>увидите свой результат по стандартам рядом со средним</span></div>
+      </section>
+      <section class="card pad-lg stack">
+        <h3>Какие данные мы собираем</h3>
+        <ul class="data-list">
+          <li><b>Обязательно:</b> пол, возраст, кто вы сейчас, образование и опыт в ИБ. Без них результаты групп нельзя сравнить.</li>
+          <li><b>Регистрация не нужна:</b> ни email, ни пароля, только личный код.</li>
+          <li><b>Имя по желанию.</b> В данные исследования оно не попадает.</li>
+          <li>Результаты анализируются только в обезличенном виде и по группам; группы меньше трёх человек не показываются.</li>
+        </ul>
+      </section>
+      <p class="small muted">Диагностика не экзамен, сертификат за неё не выдаётся. После неё можно потренироваться по слабым темам и, если захотите, сдать экзамен на <a href="/#programs">сертификат по профстандарту</a>.</p>`;
+    if (me) return;
+    const form = document.getElementById("code-form");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("code-submit");
+      const error = document.getElementById("code-error");
+      btn.disabled = true;
+      error.hidden = true;
+      try {
+        const res = await api("/api/people/code", { body: { code: document.getElementById("code").value } });
+        location.href = res.state === "new" ? `/login?pcode=${encodeURIComponent(res.code)}` : "/diagnostic";
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        btn.disabled = false;
+      }
+    });
+  }
+
+  (async () => {
+    render(await App.shell({}));
+  })();
+</script>
+</body>
+</html>

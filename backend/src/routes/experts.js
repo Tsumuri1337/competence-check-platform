@@ -2,6 +2,7 @@ const db = require("../db");
 const { logAccess } = require("../lib/accessLog");
 const { resolveReviewerFromSession } = require("./auth");
 const { decrypt } = require("../lib/pii");
+const { displayName } = require("./people");
 const { programBySlug, publicProgram } = require("../lib/programs");
 const { computeScore } = require("../lib/scoring");
 const { stageOf, failIfOverdue, finalizeByExpert, FinalizeError } = require("../lib/attempts");
@@ -29,7 +30,7 @@ async function listAssessments(req, res) {
 
   const select = `
     SELECT a.id, a.status, a.program_slug, a.created_at, a.quiz_started_at, a.quiz_submitted_at, a.result, a.result_reason,
-      a.final_score, a.finalized_at, p.full_name, p.email, c.number AS certificate_number,
+      a.final_score, a.finalized_at, a.person_id, p.full_name, p.hide_name, p.email, c.number AS certificate_number,
       (SELECT count(*)::int FROM practical_submissions ps WHERE ps.assessment_id = a.id AND ps.reviewer_score IS NULL) AS ungraded
     FROM assessments a
     JOIN people p ON p.id = a.person_id
@@ -54,8 +55,8 @@ async function listAssessments(req, res) {
         resultReason: a.result_reason,
         createdAt: a.created_at,
         finalizedAt: a.finalized_at,
-        fullName: decrypt(a.full_name),
-        email: decrypt(a.email),
+        fullName: displayName(a),
+        email: a.hide_name ? null : decrypt(a.email),
         program: program ? { slug: program.slug, code: program.code, title: program.title } : null,
         ungraded: a.ungraded,
         certificateNumber: a.certificate_number,
@@ -75,7 +76,7 @@ async function getAssessmentReport(req, res) {
 
   const assessmentId = Number(req.params.id);
   const { rows } = await db.query(
-    `SELECT a.*, p.full_name, p.email FROM assessments a JOIN people p ON p.id = a.person_id WHERE a.id = $1`,
+    `SELECT a.*, p.full_name, p.hide_name, p.email FROM assessments a JOIN people p ON p.id = a.person_id WHERE a.id = $1`,
     [assessmentId]
   );
   let attempt = rows[0];
@@ -84,7 +85,7 @@ async function getAssessmentReport(req, res) {
     return;
   }
   if (await failIfOverdue(attempt)) {
-    attempt = (await db.query(`SELECT a.*, p.full_name, p.email FROM assessments a JOIN people p ON p.id = a.person_id WHERE a.id = $1`, [assessmentId])).rows[0];
+    attempt = (await db.query(`SELECT a.*, p.full_name, p.hide_name, p.email FROM assessments a JOIN people p ON p.id = a.person_id WHERE a.id = $1`, [assessmentId])).rows[0];
   }
   const program = programBySlug.get(attempt.program_slug);
 
@@ -134,8 +135,8 @@ async function getAssessmentReport(req, res) {
       createdAt: attempt.created_at,
       quizSubmittedAt: attempt.quiz_submitted_at,
       finalizedAt: attempt.finalized_at,
-      fullName: decrypt(attempt.full_name),
-      email: decrypt(attempt.email),
+      fullName: displayName(attempt),
+      email: attempt.hide_name ? null : decrypt(attempt.email),
       program: program ? publicProgram(program) : null,
     },
     quiz: {

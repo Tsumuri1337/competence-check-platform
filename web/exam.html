@@ -114,6 +114,12 @@
       } catch (err) {
         if (err.data && err.data.assessmentId) return location.replace(`/exam?id=${err.data.assessmentId}`);
         const box = document.getElementById("error");
+        if (err.data && err.data.needName) {
+          box.innerHTML = `${esc(err.message)}. <a href="/cabinet">Указать ФИО</a>`;
+          box.hidden = false;
+          start.disabled = !agree.checked;
+          return;
+        }
         box.textContent = err.message;
         box.hidden = false;
         start.disabled = !agree.checked;

@@ -97,6 +97,7 @@
 
   const LINKS = [
     { href: "/#programs", key: "program", label: "Программы" },
+    { href: "/diagnostic", key: "diagnostic", label: "Диагностика" },
     { href: "/practice", key: "practice", label: "Подготовка" },
     { href: "/requirements", key: "requirements", label: "Требования" },
     { href: "/certificate", key: "certificate", label: "Проверить сертификат" },

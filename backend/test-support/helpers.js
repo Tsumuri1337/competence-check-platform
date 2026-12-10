@@ -43,9 +43,13 @@ async function loginExpert(baseUrl) {
 
 const TEST_PASSWORD = "test-password-123";
 
-// Регистрирует участника и возвращает { cookie, id }.
-async function registerPerson(baseUrl, { email, fullName = "Тестовый Участник" }) {
-  const res = await fetch(`${baseUrl}/api/people/register`, json(null, { fullName, email, password: TEST_PASSWORD, consent: true }));
+// Профиль исследования по умолчанию — пол, возраст и остальные обязательные поля.
+const PROFILE = { gender: "female", age: 21, status: "student", studyYear: 4, educationLevel: "bachelor", educationField: "ib", ibExperience: "none", learningSources: ["university"] };
+
+// Регистрирует участника и возвращает { cookie, id }. extra — поля поверх
+// профиля по умолчанию (inviteCode, researchConsent, hideName и т.п.).
+async function registerPerson(baseUrl, { email, fullName = "Тестовый Участник", ...extra }) {
+  const res = await fetch(`${baseUrl}/api/people/register`, json(null, { ...PROFILE, fullName, email, password: TEST_PASSWORD, consent: true, ...extra }));
   if (res.status !== 201) throw new Error(`Регистрация не удалась: ${res.status} ${await res.text()}`);
   return { cookie: cookieFrom(res), id: (await res.json()).id };
 }
@@ -112,17 +116,21 @@ async function cleanupAssessment(assessmentId) {
 }
 
 // Сессии и тренировочные ответы удаляются каскадом вместе с участником.
+async function cleanupPersonById(id) {
+  const assessments = await pool.query("SELECT id FROM assessments WHERE person_id = $1", [id]);
+  for (const a of assessments.rows) await cleanupAssessment(a.id);
+  await pool.query("DELETE FROM people WHERE id = $1", [id]);
+}
+
 async function cleanupPerson(email) {
   const { rows } = await pool.query("SELECT id FROM people WHERE email_hash = $1", [emailBlindIndex(email)]);
-  for (const { id } of rows) {
-    const assessments = await pool.query("SELECT id FROM assessments WHERE person_id = $1", [id]);
-    for (const a of assessments.rows) await cleanupAssessment(a.id);
-  }
-  await pool.query("DELETE FROM people WHERE email_hash = $1", [emailBlindIndex(email)]);
+  for (const { id } of rows) await cleanupPersonById(id);
   await pool.query("DELETE FROM login_attempts WHERE key = $1", [`person-email:${email.toLowerCase()}`]);
 }
 
 module.exports = {
+  cleanupPersonById,
+  PROFILE,
   PROGRAM,
   EXPERT_EMAIL,
   startTestServer,

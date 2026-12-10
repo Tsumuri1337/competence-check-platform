@@ -19,15 +19,18 @@ const SESSION_COOKIE = "reviewer_session";
 const PERSON_SESSION_COOKIE = "person_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 дней
 
+// Через HTTPS (туннель, прокси) кука помечается Secure и не уходит по HTTP.
+const secureFlag = (res) => (res.req && res.req.secure ? "; Secure" : "");
+
 function setSessionCookie(res, token, name = SESSION_COOKIE) {
   res.setHeader(
     "Set-Cookie",
-    `${name}=${token}; HttpOnly; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}; SameSite=Lax`
+    `${name}=${token}; HttpOnly; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}; SameSite=Lax${secureFlag(res)}`
   );
 }
 
 function clearSessionCookie(res, name = SESSION_COOKIE) {
-  res.setHeader("Set-Cookie", `${name}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+  res.setHeader("Set-Cookie", `${name}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secureFlag(res)}`);
 }
 
 module.exports = {

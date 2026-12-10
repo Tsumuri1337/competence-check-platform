@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { startTestServer, uniqueEmail, registerPerson, cleanupPerson, cookieFrom, json, TEST_PASSWORD, pool } = require("../test-support/helpers");
+const { startTestServer, uniqueEmail, registerPerson, cleanupPerson, cookieFrom, json, TEST_PASSWORD, PROFILE, pool } = require("../test-support/helpers");
 
 let server, baseUrl;
 const emails = [];
@@ -27,11 +27,18 @@ test.after(async () => {
 
 const post = (path, body, cookie) => fetch(`${baseUrl}${path}`, json(cookie, body));
 
-test("register validates the name, email, password and requires consent", async () => {
-  const base = { fullName: "Иван Петров", email: newEmail("reg-invalid"), password: TEST_PASSWORD, consent: true };
+test("register validates the email, password, consent and the research profile", async () => {
+  const base = { ...PROFILE, fullName: "Иван Петров", email: newEmail("reg-invalid"), password: TEST_PASSWORD, consent: true };
   for (const [patch, needle] of [
-    [{ fullName: " " }, "ФИО"],
+    [{ fullName: "Ив" }, "ФИО"],
     [{ email: "not-an-email" }, "email"],
+    [{ gender: undefined }, "Пол"],
+    [{ age: 9 }, "возраст"],
+    [{ age: "двадцать" }, "возраст"],
+    [{ status: "boss" }, "Кто вы сейчас"],
+    [{ studyYear: 9 }, "курс"],
+    [{ learningSources: ["tiktok"] }, "источник"],
+    [{ inviteCode: "no-such-code" }, "личный код"],
     [{ password: "short" }, "пароль"],
     [{ consent: false }, "согласие"],
   ]) {

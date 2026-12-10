@@ -54,4 +54,9 @@ function emailBlindIndex(email) {
   return crypto.createHmac("sha256", INDEX_KEY).update(String(email).trim().toLowerCase()).digest("hex");
 }
 
-module.exports = { encrypt, decrypt, emailBlindIndex, isEncrypted };
+// Хэш IP-адреса для ограничений по адресу: сам адрес не хранится.
+function ipHash(ip) {
+  return crypto.createHmac("sha256", INDEX_KEY).update(`ip:${String(ip)}`).digest("hex");
+}
+
+module.exports = { encrypt, decrypt, emailBlindIndex, ipHash, isEncrypted };

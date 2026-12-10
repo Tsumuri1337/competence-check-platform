@@ -83,15 +83,15 @@
   const STATE = { new: ["plain", "Не начата"], weak: ["warn", "Повторить"], ready: ["ok", "Освоена"] };
 
   function render(me, program, practice) {
-    const firstName = me.fullName.trim().split(/\s+/)[1] || me.fullName;
+    const firstName = me.fullName ? me.fullName.trim().split(/\s+/)[1] || me.fullName : null;
     const ringClass = practice.readinessPercent >= 75 ? "ok" : "";
     root.innerHTML = `
       <div class="page-head">
         <div class="row between">
-          <h1 style="font-size:clamp(26px,3.4vw,36px)">Здравствуйте, ${esc(firstName)}</h1>
+          <h1 style="font-size:clamp(26px,3.4vw,36px)">${firstName ? `Здравствуйте, ${esc(firstName)}` : "Ваш кабинет"}</h1>
           <button class="btn sm quiet" id="logout" type="button">Выйти</button>
         </div>
-        <p>${esc(me.email)}</p>
+        <p>${me.email ? esc(me.email) : me.participantCode ? `Ваш код участника: <b class="mono">${esc(me.participantCode)}</b>. По нему можно вернуться к результатам с любого устройства на странице <a href="/join">/join</a>.` : ""}</p>
       </div>
 
       <div class="grid side">
@@ -138,6 +138,27 @@
         </div>
 
         <aside class="stack">
+          <section class="card stack sm">
+            <div class="card-title">Диагностика</div>
+            ${
+              me.diagnostic.state === "done"
+                ? `<div class="row between"><span class="small muted">Пройдена ${fmtDate(me.diagnostic.submittedAt)}</span><b class="mono">${me.diagnostic.percent}%</b></div><div><a class="btn sm ghost" href="/diagnostic">Посмотреть результат</a></div>`
+                : me.diagnostic.state === "in_progress"
+                  ? `<p class="small muted">Вы начали диагностику, но ещё не отправили ответы.</p><div><a class="btn sm" href="/diagnostic">Продолжить</a></div>`
+                  : `<p class="small muted">30 вопросов по всем пяти профстандартам — покажет, где у вас пробелы.</p><div><a class="btn sm" href="/diagnostic">Пройти диагностику</a></div>`
+            }
+          </section>
+
+          <section class="card stack sm">
+            <div class="card-title">Имя</div>
+            <form class="stack sm" id="name-form">
+              <input class="input" id="name-input" value="${esc(me.fullName || "")}" placeholder="Не указано — вы анонимны" aria-label="Фамилия, имя, отчество" />
+              <label class="check"><input type="checkbox" id="hide-input" ${me.hideName ? "checked" : ""} /><span>Скрывать имя от эксперта</span></label>
+              <span class="tiny faint">Имя нужно только для сертификата — в нём оно будет напечатано.</span>
+              <div class="row"><button class="btn sm ghost" type="submit">Сохранить</button></div>
+            </form>
+          </section>
+
           <section class="card">
             <div class="card-title">Мои сертификаты</div>
             ${
@@ -175,7 +196,18 @@
         </aside>
       </div>`;
 
+    document.getElementById("name-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/people/me", { method: "PATCH", body: { fullName: document.getElementById("name-input").value, hideName: document.getElementById("hide-input").checked } });
+        App.toast("Сохранено");
+      } catch (err) {
+        App.toast(err.message);
+      }
+    });
+
     document.getElementById("logout").addEventListener("click", async () => {
+      if (me.participantCode && !confirm(`Чтобы вернуться, понадобится код ${me.participantCode}. Сохраните его. Выйти?`)) return;
       await api("/api/people/logout", { method: "POST" });
       location.href = "/";
     });

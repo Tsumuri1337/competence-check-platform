@@ -116,6 +116,11 @@ async function startAssessment(req, res) {
     res.status(409).json({ error: "Экзамен по этой программе ещё не открыт" });
     return;
   }
+  // Имя напечатают в сертификате — анонимно сдать экзамен на сертификат нельзя.
+  if (!person.full_name) {
+    res.status(409).json({ error: "Для экзамена на сертификат укажите ФИО в кабинете — оно будет напечатано в сертификате", needName: true });
+    return;
+  }
   const scope = await programScope(program);
   if (!scope.standardId) {
     res.status(500).json({ error: "Справочник профстандартов не загружен — выполните npm run seed" });

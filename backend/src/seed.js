@@ -163,8 +163,9 @@ async function upsertDemoPerson() {
   const existing = await query("SELECT id FROM people WHERE email_hash = $1", [emailBlindIndex(email)]);
   if (existing.rows[0]) return;
   await query(
-    `INSERT INTO people (full_name, email, email_hash, password_hash, consent_at)
-     VALUES ($1, $2, $3, $4, now())`,
+    `INSERT INTO people (full_name, email, email_hash, password_hash, consent_at,
+       gender, age, status, study_year, education_level, education_field, ib_experience, learning_sources)
+     VALUES ($1, $2, $3, $4, now(), 'male', 21, 'student', 4, 'bachelor', 'ib', 'none', '["university"]')`,
     [encrypt("Демо Участник"), encrypt(email), emailBlindIndex(email), hashPassword("participant123")]
   );
 }
@@ -175,6 +176,11 @@ async function seed() {
   }
   await splitQuestionPools();
   await seedTopics();
+  // Демо-учётки (их пароли — в открытом репозитории) в публичном режиме не создаются.
+  if (process.env.NODE_ENV === "production") {
+    console.log("Seed complete. Демо-учётки не созданы (NODE_ENV=production) — эксперта создайте командой create-expert.js");
+    return;
+  }
   await upsertExpert("А. Эксперт", "expert@example.ru", "expert", "expert-demo-123");
   await upsertDemoPerson();
   console.log("Seed complete. Демо-эксперт: expert@example.ru / expert-demo-123, демо-участник: participant@example.ru / participant123");

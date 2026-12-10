@@ -261,6 +261,66 @@ CREATE TABLE IF NOT EXISTS ai_summaries (
 );
 CREATE INDEX IF NOT EXISTS ai_summaries_assessment ON ai_summaries(assessment_id, created_at DESC);
 
+-- ===== Исследование: приглашения, профиль участника, диагностика =====
+-- Платформа используется и как инструмент исследования: участники приходят
+-- по ссылке-приглашению, заполняют профиль (пол и возраст обязательны, имя —
+-- нет) и проходят короткую диагностику по всем пяти профстандартам.
+-- Результаты сравниваются между группами (студенты, выпускники, работающие
+-- специалисты и т.д.) — см. routes/research.js.
+
+CREATE TABLE IF NOT EXISTS invites (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,           -- часть ссылки /join?code=...
+  label TEXT NOT NULL,                 -- для кого ссылка: «группа БИТ-221», «коллеги» и т.п.
+  created_by INTEGER REFERENCES reviewers(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  active BOOLEAN NOT NULL DEFAULT true
+);
+
+-- Имя теперь необязательно: участник может остаться анонимным. Для экзамена
+-- на сертификат имя всё равно нужно — его требует старт попытки.
+ALTER TABLE people ALTER COLUMN full_name DROP NOT NULL;
+-- Участники исследования по приглашению регистрируются без email и пароля.
+ALTER TABLE people ALTER COLUMN email DROP NOT NULL;
+-- hide_name: имя не показывается эксперту и не попадает в данные исследования.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS hide_name BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS gender TEXT CHECK (gender IN ('male', 'female'));
+ALTER TABLE people ADD COLUMN IF NOT EXISTS age INTEGER CHECK (age BETWEEN 14 AND 99);
+-- Значения полей профиля и их подписи — в src/lib/profile.js.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS status TEXT;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS study_year INTEGER CHECK (study_year BETWEEN 1 AND 6);
+ALTER TABLE people ADD COLUMN IF NOT EXISTS education_level TEXT;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS education_field TEXT;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS ib_experience TEXT;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS learning_sources JSONB;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS has_certifications BOOLEAN;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS invite_id INTEGER REFERENCES invites(id);
+-- Согласие на использование обезличенных результатов в исследовании.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS research_consent_at TIMESTAMPTZ;
+
+-- Диагностика: 30 вопросов тренировочного пула, по 6 на каждый из пяти
+-- профстандартов, проверяется автоматически. Одна на участника.
+CREATE TABLE IF NOT EXISTS diagnostic_attempts (
+  id SERIAL PRIMARY KEY,
+  person_id INTEGER NOT NULL UNIQUE REFERENCES people(id) ON DELETE CASCADE,
+  assignment JSONB NOT NULL,           -- [{ questionId, optionOrder }]
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  submitted_at TIMESTAMPTZ,
+  correct INTEGER,
+  total INTEGER,
+  percent INTEGER,
+  breakdown JSONB                      -- { byStandard: {code: {correct,total}}, byLevel: {...} }
+);
+
+CREATE TABLE IF NOT EXISTS diagnostic_responses (
+  attempt_id INTEGER NOT NULL REFERENCES diagnostic_attempts(id) ON DELETE CASCADE,
+  question_id INTEGER NOT NULL REFERENCES quiz_questions(id),
+  selected_index INTEGER,              -- NULL — вопрос пропущен
+  is_correct BOOLEAN NOT NULL,
+  time_ms INTEGER,
+  PRIMARY KEY (attempt_id, question_id)
+);
+
 -- ===== Переход с прежней схемы =====
 -- Платформа раньше была инструментом проверки кандидатов и сотрудников для
 -- HR: с разделением «кандидат/сотрудник», решением о найме, OSINT-поиском
@@ -280,3 +340,24 @@ ALTER TABLE assessments DROP COLUMN IF EXISTS decision;
 -- как попытки экзамена они не имеют смысла и удаляются.
 DELETE FROM access_log WHERE assessment_id IN (SELECT id FROM assessments WHERE program_slug IS NULL);
 DELETE FROM assessments WHERE program_slug IS NULL;
+
+-- Личные коды участников исследования. Эксперт выпускает пачку кодов для
+-- группы и раздаёт по одному на человека. Код один раз открывает регистрацию
+-- (профиль и диагностика), после этого по нему же можно вернуться к своим
+-- результатам. Второй учётной записи по тому же коду не создать.
+CREATE TABLE IF NOT EXISTS participant_codes (
+  id SERIAL PRIMARY KEY,
+  invite_id INTEGER NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+  code TEXT NOT NULL UNIQUE,           -- 8 символов без дефиса, см. src/lib/participantCodes.js
+  person_id INTEGER UNIQUE REFERENCES people(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at TIMESTAMPTZ
+);
+
+-- Ограничение регистраций с одного адреса. Хранится только HMAC от IP,
+-- без связи с участником; записи старше суток не нужны.
+CREATE TABLE IF NOT EXISTS signup_ip_log (
+  ip_hash TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS signup_ip_log_ip_at ON signup_ip_log (ip_hash, at);

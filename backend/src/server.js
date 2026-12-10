@@ -10,14 +10,21 @@ const programs = require("./routes/programs");
 const practice = require("./routes/practice");
 const { login, logout, me, changePassword } = require("./routes/auth");
 const people = require("./routes/people");
+const diagnostic = require("./routes/diagnostic");
+const research = require("./routes/research");
 const requirements = require("./routes/requirements");
 const { parseCookies } = require("./lib/cookies");
 
 const PORT = process.env.PORT || 3001;
 
 const app = express();
-// Открытый CORS для локальной разработки. Сузить при реальном деплое.
-app.use(cors());
+// За туннелем (cloudflared) или обратным прокси запросы приходят с localhost,
+// а адрес клиента — в X-Forwarded-For. Доверяем этому заголовку только от
+// локального прокси: иначе все посетители выглядели бы одним IP и блокировка
+// перебора паролей по IP запирала бы всех сразу.
+app.set("trust proxy", "loopback");
+// В публичном режиме страницы и API на одном адресе — CORS не нужен.
+if (process.env.NODE_ENV !== "production") app.use(cors());
 app.use(express.json({ limit: "200kb" }));
 app.use((req, res, next) => {
   req.cookies = parseCookies(req.headers.cookie);
@@ -39,7 +46,25 @@ app.post("/api/auth/change-password", changePassword);
 app.post("/api/people/register", people.register);
 app.post("/api/people/login", people.login);
 app.post("/api/people/logout", people.logout);
+app.post("/api/people/code", people.enterCode);
 app.get("/api/people/me", people.me);
+app.patch("/api/people/me", people.updateMe);
+app.get("/api/profile-options", research.profileOptions);
+
+// Диагностика для исследования.
+app.get("/api/diagnostic", diagnostic.getDiagnostic);
+app.post("/api/diagnostic", diagnostic.startDiagnostic);
+app.post("/api/diagnostic/responses", diagnostic.submitDiagnostic);
+app.get("/api/diagnostic/result", diagnostic.getDiagnosticResult);
+
+// Исследование — эксперт.
+app.get("/api/research/invites", research.listInvites);
+app.post("/api/research/invites", research.createInvite);
+app.post("/api/research/invites/:id/active", research.setInviteActive);
+app.get("/api/research/invites/:id/codes", research.listCodes);
+app.post("/api/research/invites/:id/codes", research.createCodes);
+app.get("/api/research/summary", research.summary);
+app.get("/api/research/export.csv", research.exportCsv);
 
 // Программы сертификации и тренировка.
 app.get("/api/programs", programs.listPrograms);
@@ -97,9 +122,20 @@ app.use((err, req, res, next) => {
 // При `node src/server.js` слушаем порт; при require() из тестов отдаём
 // только app — тесты сами поднимают сервер на случайном порту.
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Certification platform backend listening on http://localhost:${PORT}`);
-  });
+  const { refuseDemoAccountsInProduction } = require("./lib/publicSafety");
+  refuseDemoAccountsInProduction()
+    .then(() => {
+      // В публичном режиме слушаем только localhost: наружу сервер выходит
+      // через туннель, а не напрямую через сетевую карту.
+      const host = process.env.NODE_ENV === "production" ? "127.0.0.1" : undefined;
+      app.listen(PORT, host, () => {
+        console.log(`Certification platform backend listening on http://localhost:${PORT}`);
+      });
+    })
+    .catch((e) => {
+      console.error(e.message);
+      process.exit(1);
+    });
 }
 
 module.exports = app;

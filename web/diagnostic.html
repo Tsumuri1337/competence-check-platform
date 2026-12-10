@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Диагностика — Периметр</title>
+<link rel="icon" href="/assets/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/app.css" />
+<link rel="stylesheet" href="/assets/quiz.css" />
+<style>
+  .navgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .navgrid button { aspect-ratio: 1; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 0; }
+  .navgrid button.answered { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .navgrid button.current { border-color: var(--accent); color: var(--ink); }
+  .sidebar { position: sticky; top: 88px; }
+  .std { display: grid; grid-template-columns: minmax(0, 1fr) 70px; gap: 6px 16px; align-items: center; }
+  .std .name { font-weight: 500; }
+  .std .name small { display: block; color: var(--ink-3); font-weight: 400; font-size: 13px; }
+  .std .val { font-family: var(--mono); font-weight: 600; text-align: right; }
+  .std .bar { grid-column: 1 / -1; position: relative; overflow: visible; height: 10px; }
+  .std .bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); border-radius: 2px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--ink-3); }
+  .legend i { display: inline-block; width: 12px; height: 8px; border-radius: 4px; background: var(--accent); margin-right: 6px; }
+  .legend i.mark { width: 2px; height: 12px; background: var(--ink); vertical-align: -2px; }
+  .levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .lvl { padding: 14px; border-radius: 12px; background: var(--surface-2); }
+  .lvl b { display: block; font-size: 22px; font-family: var(--mono); }
+  .lvl span { font-size: 12.5px; color: var(--ink-3); }
+  @media (max-width: 900px) { .sidebar { position: static; order: -1; } .navgrid { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+  .verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; }
+  @media (max-width: 560px) { .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } .verdict { grid-template-columns: 1fr; justify-items: start; gap: 18px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="wrap narrow" id="root"><div class="skeleton" style="min-height:360px"></div></div>
+</main>
+
+<script src="/assets/app.js"></script>
+<script>
+  const { esc, api, plural, fmtDate } = App;
+  const root = document.getElementById("root");
+  const LEVEL = { 5: "5 уровень", 6: "6 уровень", 7: "7 уровень", 8: "8 уровень" };
+
+  function renderIntro(total, me) {
+    root.className = "wrap narrow";
+    root.innerHTML = `
+      <div class="page-head">
+        <span class="eyebrow">Диагностика</span>
+        <h1 style="font-size:clamp(26px,3.4vw,38px)">Проверьте себя по пяти профессиональным стандартам</h1>
+        <p>${plural(total, "вопрос", "вопроса", "вопросов")} — по шесть из каждого стандарта ИБ, разного уровня сложности. Ограничения по времени нет, вопросы можно пропускать и возвращаться к ним. Пройти диагностику можно один раз.</p>
+      </div>
+      <div class="card pad-lg stack">
+        <h3>Как это устроено</h3>
+        <ul style="margin:0;padding-left:20px;color:var(--ink-2)">
+          <li>Отвечайте сами, не подглядывая: результат нужен, чтобы понять, где у вас пробелы.</li>
+          <li>Сразу после отправки вы увидите результат по каждому стандарту и среднее по всем участникам.</li>
+          <li>${me.research ? "Ваши ответы войдут в исследование в обезличенном виде." : "В исследование ваши ответы не войдут: вы не давали на это согласия."}</li>
+        </ul>
+        ${codeNote(me)}
+        <div class="alert bad" id="error" hidden></div>
+        <div class="row"><button class="btn lg" id="start" type="button">Начать диагностику</button></div>
+      </div>`;
+    document.getElementById("start").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        const data = await api("/api/diagnostic", { body: {} });
+        renderQuiz(data.questions);
+      } catch (err) {
+        const box = document.getElementById("error");
+        box.textContent = err.message;
+        box.hidden = false;
+        e.target.disabled = false;
+      }
+    });
+  }
+
+  // Ответы хранятся в браузере до отправки — обновление страницы их не теряет.
+  const KEY = "diagnostic-draft";
+  const loadDraft = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+  const saveDraft = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* не критично */ } };
+
+  function renderQuiz(questions) {
+    const draft = loadDraft();
+    const answers = draft.answers || {};
+    const times = draft.times || {};
+    let current = Math.min(draft.current || 0, questions.length - 1);
+    let shownAt = Date.now();
+    root.className = "wrap";
+    root.innerHTML = `
+      <div class="grid side">
+        <div id="question"></div>
+        <aside class="sidebar card stack">
+          <div class="row between"><span class="card-title" style="margin:0">Вопросы</span><span class="small muted" id="count"></span></div>
+          <div class="navgrid" id="navgrid"></div>
+          <button class="btn block" id="finish" type="button">Завершить</button>
+        </aside>
+      </div>`;
+    const persist = () => saveDraft({ answers, times, current });
+    const track = () => { const q = questions[current]; times[q.id] = (times[q.id] || 0) + (Date.now() - shownAt); shownAt = Date.now(); };
+    const answered = () => questions.filter((q) => answers[q.id] !== undefined).length;
+    function paintNav() {
+      document.getElementById("navgrid").innerHTML = questions
+        .map((q, i) => `<button type="button" data-i="${i}" class="${answers[q.id] !== undefined ? "answered" : ""} ${i === current ? "current" : ""}" aria-label="Вопрос ${i + 1}">${i + 1}</button>`)
+        .join("");
+      document.getElementById("count").textContent = `${answered()} из ${questions.length}`;
+    }
+    function paint() {
+      const q = questions[current];
+      document.getElementById("question").innerHTML = `
+        <div class="card pad-lg stack">
+          <div class="row between"><span class="eyebrow">Вопрос ${current + 1} из ${questions.length}</span><span class="code-tag">${esc(q.standard)}</span></div>
+          <h2 class="q-text">${esc(q.text)}</h2>
+          <div class="options" id="options">${q.options.map((o, i) => `<button type="button" class="option ${answers[q.id] === i ? "selected" : ""}" data-i="${i}"><span class="key">${"АБВГ"[i]}</span><span>${esc(o)}</span></button>`).join("")}</div>
+          <div class="row between">
+            <button class="btn ghost" id="prev" type="button" ${current === 0 ? "disabled" : ""}>Назад</button>
+            <button class="btn" id="next" type="button">${current === questions.length - 1 ? "К отправке" : "Дальше"}</button>
+          </div>
+        </div>`;
+      document.getElementById("options").addEventListener("click", (e) => {
+        const b = e.target.closest(".option");
+        if (!b) return;
+        answers[q.id] = Number(b.dataset.i);
+        persist();
+        document.querySelectorAll(".option").forEach((x) => x.classList.toggle("selected", x === b));
+        paintNav();
+      });
+      document.getElementById("prev").addEventListener("click", () => go(current - 1));
+      document.getElementById("next").addEventListener("click", () => (current === questions.length - 1 ? confirm() : go(current + 1)));
+      paintNav();
+    }
+    function go(i) { track(); current = Math.max(0, Math.min(questions.length - 1, i)); persist(); paint(); window.scrollTo({ top: 0 }); }
+    function confirm() {
+      track();
+      const skipped = questions.length - answered();
+      document.getElementById("question").innerHTML = `
+        <div class="card pad-lg stack">
+          <span class="eyebrow">Перед отправкой</span>
+          <h2>Отвечено ${answered()} из ${questions.length}</h2>
+          ${skipped ? `<div class="alert warn">Без ответа: ${plural(skipped, "вопрос", "вопроса", "вопросов")}. Они будут засчитаны как неверные.</div>` : `<div class="alert ok">Вы ответили на все вопросы.</div>`}
+          <div class="row"><button class="btn" id="send" type="button">Отправить</button><button class="btn ghost" id="back" type="button">Вернуться</button></div>
+        </div>`;
+      document.getElementById("back").addEventListener("click", () => go(current));
+      document.getElementById("send").addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        try {
+          await api("/api/diagnostic/responses", {
+            body: { responses: questions.filter((q) => answers[q.id] !== undefined).map((q) => ({ questionId: q.id, selectedIndex: answers[q.id], timeMs: times[q.id] || 0 })) },
+          });
+          try { localStorage.removeItem(KEY); } catch (err) { /* не критично */ }
+          renderResult(await api("/api/diagnostic/result"), currentMe);
+        } catch (err) {
+          App.toast(err.message);
+          e.target.disabled = false;
+        }
+      });
+    }
+    document.getElementById("navgrid").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) go(Number(b.dataset.i)); });
+    document.getElementById("finish").addEventListener("click", confirm);
+    paint();
+  }
+
+  // Участнику без email напоминаем его код: по нему он вернётся к результатам.
+  let currentMe = null;
+  function codeNote(me) {
+    return me && me.participantCode
+      ? `<div class="alert info">Ваш код участника: <b class="mono">${esc(me.participantCode)}</b>. Сохраните его: по нему можно вернуться к результатам на странице <a href="/join">/join</a>.</div>`
+      : "";
+  }
+
+  function renderResult(r, me) {
+    root.className = "wrap narrow";
+    const sorted = [...r.byStandard].sort((a, b) => (a.percent ?? 0) - (b.percent ?? 0));
+    const weakest = sorted[0];
+    const strongest = sorted[sorted.length - 1];
+    root.innerHTML = `
+      <div class="stack lg">
+        ${codeNote(me)}
+        <section class="card pad-lg verdict">
+          <div class="ring ${r.percent >= 70 ? "ok" : r.percent < 40 ? "bad" : ""}" style="--v:${r.percent}"><div><b>${r.percent}%</b><span>${r.correct} из ${r.total}</span></div></div>
+          <div class="stack sm">
+            <span class="eyebrow">Результат диагностики</span>
+            <h1 style="font-size:clamp(24px,3vw,34px)">Лучший результат — стандарт ${esc(strongest.code)}</h1>
+            <p class="muted">${esc(strongest.title)}: ${strongest.percent}%. Больше всего пробелов — в стандарте ${esc(weakest.code)}. Средний результат всех участников — ${r.averagePercent}% (${plural(r.participants, "участник", "участника", "участников")}). Пройдено ${fmtDate(r.submittedAt)}.</p>
+          </div>
+        </section>
+        <section class="card pad-lg stack">
+          <div><h3>По профессиональным стандартам</h3><p class="muted small">Шесть вопросов на стандарт — это ориентир, а не точная оценка.</p></div>
+          <div class="legend"><span><i></i>ваш результат</span><span><i class="mark"></i>среднее по участникам</span></div>
+          <div class="list">${r.byStandard
+            .map(
+              (s) => `<div class="std">
+                <div class="name">${esc(s.code)} · ${esc(s.title)}<small>${s.correct} из ${s.total} верно</small></div>
+                <span class="val">${s.percent ?? "—"}%</span>
+                <div class="bar ${s.percent >= 70 ? "ok" : s.percent < 40 ? "bad" : "warn"}"><span style="width:${s.percent ?? 0}%"></span>${s.averagePercent !== null ? `<i style="left:${s.averagePercent}%" title="Среднее: ${s.averagePercent}%"></i>` : ""}</div>
+              </div>`
+            )
+            .join("")}</div>
+        </section>
+        <section class="card pad-lg stack">
+          <div><h3>По уровням квалификации</h3><p class="muted small">Уровень трудовой функции в стандарте: 5 — исполнитель, 8 — руководитель и эксперт.</p></div>
+          <div class="levels">${r.byLevel.map((l) => `<div class="lvl"><b>${l.percent}%</b><span>${LEVEL[l.level] || l.level} · ${l.correct}/${l.total}</span></div>`).join("")}</div>
+        </section>
+        <section class="row">
+          <a class="btn" href="/practice">Тренироваться по темам</a>
+          <a class="btn ghost" href="/#programs">Программы сертификации</a>
+          <a class="btn quiet" href="/cabinet">В кабинет</a>
+        </section>
+      </div>`;
+  }
+
+  (async () => {
+    const me = await App.shell({ active: "diagnostic" });
+    currentMe = me;
+    if (!App.requireLogin(me)) return;
+    try {
+      const state = await api("/api/diagnostic");
+      if (state.state === "done") renderResult(await api("/api/diagnostic/result"), me);
+      else if (state.state === "in_progress") renderQuiz(state.questions);
+      else renderIntro(state.questions, me);
+    } catch (err) {
+      root.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  })();
+</script>
+</body>
+</html>

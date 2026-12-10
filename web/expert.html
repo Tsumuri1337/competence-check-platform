@@ -138,8 +138,16 @@
   // ---------- Очередь ----------
   const FILTERS = [["review", "Ждут проверки"], ["", "Все попытки"], ["done", "Завершённые"], ["practical", "Пишут практику"], ["theory", "Сдают теорию"]];
 
+  // Разделы кабинета эксперта.
+  function sectionTabs(section) {
+    return `<nav class="row" style="margin:-8px 0 20px;gap:6px" aria-label="Разделы">
+      <a class="btn sm ${section === "queue" ? "" : "ghost"}" href="#">Попытки экзамена</a>
+      <a class="btn sm ${section === "research" ? "" : "ghost"}" href="#research">Исследование</a>
+    </nav>`;
+  }
+
   async function renderQueue() {
-    root.innerHTML = `${topBar("Попытки экзамена")}
+    root.innerHTML = `${topBar("Попытки экзамена")}${sectionTabs("queue")}
       <div class="tabs" id="filters">${FILTERS.map(([k, label]) => `<button type="button" data-f="${k}" class="${k === filter ? "active" : ""}">${label}</button>`).join("")}</div>
       <div class="card" style="margin-top:16px;padding:8px" id="list"><div class="skeleton"></div></div>`;
     bindTopBar();
@@ -450,8 +458,176 @@
     window.scrollTo({ top: 0 });
   }
 
+  // ---------- Исследование ----------
+  let researchInvite = "";
+  let codesFor = null; // группа, чьи коды раскрыты
+
+  function groupTable(dim, standards, minGroup) {
+    const cell = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+    return `<div class="table-wrap"><table class="table">
+      <thead><tr><th>${esc(dim.title)}</th><th>n</th><th>Всего</th>${standards.map((s) => `<th title="${esc(s.title)}">${esc(s.code)}</th>`).join("")}<th>Ур. 5–6</th><th>Ур. 7–8</th></tr></thead>
+      <tbody>${dim.groups
+        .map((g) => {
+          if (g.hidden) return `<tr><td>${esc(g.title)}</td><td class="mono">${g.n}</td><td colspan="${standards.length + 3}" class="small faint">меньше ${minGroup} — не показывается</td></tr>`;
+          const lo = [g.byLevel["5"], g.byLevel["6"]].filter((v) => v !== null);
+          const hi = [g.byLevel["7"], g.byLevel["8"]].filter((v) => v !== null);
+          const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+          return `<tr><td>${esc(g.title)}</td><td class="mono">${g.n}</td><td class="mono"><b>${cell(g.percent)}</b></td>${standards
+            .map((s) => `<td class="mono">${cell(g.byStandard[s.code])}</td>`)
+            .join("")}<td class="mono">${cell(avg(lo))}</td><td class="mono">${cell(avg(hi))}</td></tr>`;
+        })
+        .join("")}</tbody></table></div>`;
+  }
+
+  async function renderResearch() {
+    root.innerHTML = `${topBar("Исследование")}${sectionTabs("research")}<div class="stack lg" id="research"><div class="skeleton"></div></div>`;
+    bindTopBar();
+    let invites, summary, codes = null;
+    try {
+      [invites, summary, codes] = await Promise.all([
+        api("/api/research/invites"),
+        api(`/api/research/summary${researchInvite ? `?invite=${researchInvite}` : ""}`),
+        codesFor ? api(`/api/research/invites/${codesFor}/codes`) : null,
+      ]);
+    } catch (err) {
+      if (!guard(err)) document.getElementById("research").innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+      return;
+    }
+    const f = summary.funnel;
+    const joinUrl = `${location.origin}/join`;
+    const CODE_STATE = { free: ["plain", "Свободен"], used: ["warn", "Выдан, диагностика не пройдена"], done: ["ok", "Диагностика пройдена"] };
+    const group = invites.find((i) => i.id === codesFor);
+    const codesCard = group
+      ? `<section class="card pad-lg stack" id="codes-card">
+          <div class="row between">
+            <h3>Коды группы «${esc(group.label)}»</h3>
+            <button type="button" class="btn sm quiet" id="codes-close">Свернуть</button>
+          </div>
+          <p class="small muted">Раздайте по одному коду на человека. Участник вводит его на странице <span class="mono">${esc(joinUrl)}</span>. Каждый код открывает регистрацию один раз, потом по нему можно только вернуться к своим результатам. Имя и результат видны здесь только у тех, кто сам решил указать имя; у остальных стоит «анонимно».</p>
+          <form class="row" id="codes-form">
+            <input class="input" id="codes-count" type="number" min="1" max="200" value="30" style="width:110px" aria-label="Сколько кодов создать" />
+            <button class="btn" type="submit">Создать коды</button>
+            ${codes.length ? `<button type="button" class="btn ghost" id="codes-copy">Скопировать свободные</button>` : ""}
+          </form>
+          ${
+            codes.length
+              ? `<div class="table-wrap"><table class="table"><thead><tr><th>Код</th><th>Участник</th><th>Состояние</th><th>Результат</th><th></th></tr></thead><tbody>${codes
+                  .map((c) => {
+                    const [cls, text] = CODE_STATE[c.state];
+                    return `<tr><td class="mono" style="font-size:16px;letter-spacing:.08em">${esc(c.code)}</td>
+                      <td>${c.name ? esc(c.name) : c.state === "free" ? "" : `<span class="faint">анонимно</span>`}</td>
+                      <td><span class="badge ${cls}">${text}</span></td>
+                      <td class="mono">${c.percent === null ? "" : `${c.percent}%`}</td>
+                      <td>${c.state === "free" ? `<button type="button" class="btn sm quiet" data-copy="${esc(`${joinUrl}?p=${c.code}`)}">Ссылка с кодом</button>` : ""}</td></tr>`;
+                  })
+                  .join("")}</tbody></table></div>`
+              : `<p class="small faint">Кодов пока нет.</p>`
+          }
+        </section>`
+      : "";
+    document.getElementById("research").innerHTML = `
+      <section class="card pad-lg stack">
+        <div class="row between"><h3>Группы участников</h3></div>
+        <p class="small muted">Создайте группу и выпустите для неё личные коды, по одному на человека. Без кода зарегистрироваться в исследовании нельзя, поэтому один человек не сможет пройти диагностику несколько раз.</p>
+        <form class="row" id="invite-form"><input class="input" id="invite-label" placeholder="Название группы: «БИТ-221», «коллеги»…" style="flex:1;min-width:220px" required /><button class="btn" type="submit">Создать группу</button></form>
+        ${
+          invites.length
+            ? `<div class="table-wrap"><table class="table"><thead><tr><th>Группа</th><th>Кодов</th><th>Зарег.</th><th>Прошли</th><th></th></tr></thead><tbody>${invites
+                .map(
+                  (i) => `<tr>
+                    <td><b>${esc(i.label)}</b><div class="tiny faint">${fmtDate(i.created_at)}${i.active ? "" : " · выключена"}</div></td>
+                    <td class="mono">${i.codes}</td><td class="mono">${i.registered}</td><td class="mono">${i.completed}</td>
+                    <td><div class="row" style="flex-wrap:nowrap;justify-content:flex-end">
+                      <button type="button" class="btn sm ghost" data-codes="${i.id}">Коды</button>
+                      <button type="button" class="btn sm quiet" data-toggle="${i.id}" data-active="${i.active}">${i.active ? "Выключить" : "Включить"}</button>
+                    </div></td>
+                  </tr>`
+                )
+                .join("")}</tbody></table></div>`
+            : `<p class="small faint">Групп пока нет.</p>`
+        }
+      </section>
+      ${codesCard}
+
+      <section class="card pad-lg stack">
+        <div class="row between">
+          <h3>Результаты диагностики</h3>
+          <div class="row">
+            <select class="input" id="invite-filter" style="height:38px;width:auto" aria-label="Фильтр по группе">
+              <option value="">Все участники</option>
+              ${invites.map((i) => `<option value="${i.id}" ${String(i.id) === String(researchInvite) ? "selected" : ""}>${esc(i.label)}</option>`).join("")}
+            </select>
+            <a class="btn sm ghost" href="/api/research/export.csv">Выгрузить CSV</a>
+          </div>
+        </div>
+        <div class="row" style="gap:28px">
+          <div><b style="font-size:26px" class="mono">${f.registered}</b><div class="tiny faint">зарегистрировались</div></div>
+          <div><b style="font-size:26px" class="mono">${f.consented}</b><div class="tiny faint">дали согласие на исследование</div></div>
+          <div><b style="font-size:26px" class="mono">${f.completed}</b><div class="tiny faint">прошли диагностику</div></div>
+          <div><b style="font-size:26px" class="mono">${summary.overall.hidden ? "—" : `${Math.round(summary.overall.percent)}%`}</b><div class="tiny faint">средний результат</div></div>
+        </div>
+        <p class="small muted">Только участники с согласием на исследование. Имена и email здесь и в выгрузке не показываются. Группы меньше ${summary.minGroup} человек скрыты: по таким выборкам выводов не сделать, а одного человека легко узнать.</p>
+      </section>
+
+      ${summary.dimensions
+        .filter((d) => d.groups.length)
+        .map((d) => `<section class="card stack">${groupTable(d, summary.standards, summary.minGroup)}</section>`)
+        .join("") || `<section class="card empty">Пока никто не прошёл диагностику.</section>`}`;
+
+    document.getElementById("invite-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const inv = await api("/api/research/invites", { body: { label: document.getElementById("invite-label").value } });
+        codesFor = inv.id;
+        App.toast("Группа создана, теперь выпустите коды");
+        renderResearch();
+      } catch (err) {
+        if (!guard(err)) App.toast(err.message);
+      }
+    });
+    const copyText = async (text, done) => {
+      try { await navigator.clipboard.writeText(text); App.toast(done); } catch (err) { prompt("Скопируйте:", text); }
+    };
+    document.getElementById("research").querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => copyText(b.dataset.copy, "Ссылка с кодом скопирована")));
+    document.getElementById("research").querySelectorAll("[data-codes]").forEach((b) =>
+      b.addEventListener("click", () => {
+        codesFor = codesFor === Number(b.dataset.codes) ? null : Number(b.dataset.codes);
+        renderResearch();
+      })
+    );
+    if (group) {
+      document.getElementById("codes-close").addEventListener("click", () => { codesFor = null; renderResearch(); });
+      document.getElementById("codes-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api(`/api/research/invites/${group.id}/codes`, { body: { count: Number(document.getElementById("codes-count").value) } });
+          App.toast(`Создано кодов: ${res.codes.length}`);
+          renderResearch();
+        } catch (err) {
+          if (!guard(err)) App.toast(err.message);
+        }
+      });
+      const copyAll = document.getElementById("codes-copy");
+      if (copyAll) {
+        const free = codes.filter((c) => c.state === "free").map((c) => c.code);
+        copyAll.disabled = !free.length;
+        copyAll.addEventListener("click", () => copyText(`Страница участника: ${joinUrl}\n\n${free.join("\n")}`, `Скопировано кодов: ${free.length}`));
+      }
+    }
+    document.getElementById("research").querySelectorAll("[data-toggle]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        try { await api(`/api/research/invites/${b.dataset.toggle}/active`, { body: { active: b.dataset.active !== "true" } }); renderResearch(); } catch (err) { if (!guard(err)) App.toast(err.message); }
+      })
+    );
+    document.getElementById("invite-filter").addEventListener("change", (e) => {
+      researchInvite = e.target.value;
+      renderResearch();
+    });
+  }
+
   function route() {
     if (!expert) return renderLogin();
+    if (location.hash === "#research") return renderResearch();
     const id = Number(new URLSearchParams(location.hash.slice(1)).get("a"));
     if (id) renderReport(id);
     else renderQueue();
