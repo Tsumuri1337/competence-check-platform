@@ -42,9 +42,30 @@
   // Участник вводит личный код, выданный организатором. Новый код ведёт к
   // форме профиля, уже использованный возвращает к своим результатам.
   // Ссылка вида /join?p=XXXX-XXXX подставляет код в поле.
+  // Кто уже вошёл на этом устройстве, видит своё состояние и может выйти,
+  // чтобы следующий человек ввёл свой код (общий компьютер в аудитории).
+  function signedIn(me) {
+    const d = me.diagnostic || { state: "none" };
+    const who = me.participantCode ? `Вы вошли с кодом <b class="mono">${esc(me.participantCode)}</b>.` : "Вы вошли в свою учётную запись.";
+    const status =
+      d.state === "done"
+        ? `Диагностика уже пройдена, ваш результат ${d.percent}%. Пройти её второй раз нельзя.`
+        : d.state === "in_progress"
+          ? "Вы начали диагностику, но ещё не отправили ответы."
+          : "Диагностика ещё не начата.";
+    const action = d.state === "done" ? "Посмотреть результат" : d.state === "in_progress" ? "Продолжить диагностику" : "Начать диагностику";
+    return `<div class="stack">
+        <p>${who} ${status}</p>
+        <div class="row">
+          <a class="btn lg" href="/diagnostic">${action}</a>
+          <button class="btn lg quiet" type="button" id="switch">Это не я, ввести другой код</button>
+        </div>
+      </div>`;
+  }
+
   function render(me) {
     const entry = me
-      ? `<div class="row"><a class="btn lg" href="/diagnostic">Перейти к диагностике</a></div>`
+      ? signedIn(me)
       : `<form class="code-form" id="code-form" novalidate>
           <label for="code">Личный код участника</label>
           <div class="code-row">
@@ -76,7 +97,15 @@
         </ul>
       </section>
       <p class="small muted">Диагностика не экзамен, сертификат за неё не выдаётся. После неё можно потренироваться по слабым темам и, если захотите, сдать экзамен на <a href="/#programs">сертификат по профстандарту</a>.</p>`;
-    if (me) return;
+    if (me) {
+      document.getElementById("switch").addEventListener("click", async () => {
+        const keep = me.participantCode ? ` Свой код ${me.participantCode} сохраните, чтобы вернуться.` : "";
+        if (!confirm(`Выйти с этого устройства?${keep}`)) return;
+        await api("/api/people/logout", { method: "POST" });
+        location.reload();
+      });
+      return;
+    }
     const form = document.getElementById("code-form");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
